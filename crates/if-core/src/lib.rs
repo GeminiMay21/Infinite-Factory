@@ -27,6 +27,7 @@
 
 pub mod calendar;
 pub mod civilization;
+pub mod ai;
 pub mod analysis;
 pub mod automation;
 pub mod command;
@@ -49,7 +50,7 @@ pub use defs::{Amount, BuildingDef, CostItem, GameDefs, RecipeDef, ResourceDef};
 pub use engine::{Engine, EngineConfig, EngineHandle, EngineSession, MAX_DT_SECONDS};
 pub use automation::AutomationError;
 pub use civilization::{CivConfig, PrestigePreview, PrestigeReceipt};
-pub use state::AutomationRule;
+pub use state::{AutomationRule, AiState, Objective};
 pub use num::Dec;
 pub use offline::{
     catch_up, catch_up_factory, OfflineOutcome, OfflineReport, DEFAULT_OFFLINE_CAP_SECONDS,

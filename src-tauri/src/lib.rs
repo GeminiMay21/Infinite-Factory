@@ -120,6 +120,8 @@ pub fn run() {
             commands::prestige_preview,
             commands::prestige_execute,
             commands::permanent_buy,
+            commands::ai_toggle,
+            commands::ai_objective,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,

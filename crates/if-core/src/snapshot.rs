@@ -22,6 +22,24 @@ use crate::{
     technology::{self, EffectKind, TechTree},
 };
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiDecisionView {
+    pub at_sec: f64,
+    pub objective: crate::state::Objective,
+    pub action: String,
+    pub reason: String,
+    pub inputs_hash: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiView {
+    pub enabled: bool,
+    pub objective: crate::state::Objective,
+    pub decisions: Vec<AiDecisionView>,
+}
+
 /// 一条可研究科技。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -237,6 +255,8 @@ pub struct Snapshot {
     pub automation: AutomationView,
     /// 文明等级、转生与永久成长。
     pub civilization: CivilizationView,
+    /// 工业 AI 状态与最近决策。
+    pub ai: AiView,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -319,6 +339,11 @@ impl Snapshot {
                 permanent: Vec::new(),
                 heritage: Vec::new(),
                 history: Vec::new(),
+            },
+            ai: AiView {
+                enabled: false,
+                objective: crate::state::Objective::Growth,
+                decisions: Vec::new(),
             },
             uptime_sec: 0.0,
             tick_interval_ms: 0,
@@ -506,6 +531,25 @@ impl Snapshot {
 
         let civilization = build_civilization_view(state, civ);
 
+        let ai = AiView {
+            enabled: state.ai.enabled,
+            objective: state.ai.objective,
+            decisions: state
+                .ai
+                .log
+                .iter()
+                .rev()
+                .take(10)
+                .map(|decision| AiDecisionView {
+                    at_sec: decision.at_sec,
+                    objective: decision.objective,
+                    action: decision.action.clone(),
+                    reason: decision.reason.clone(),
+                    inputs_hash: decision.inputs_hash,
+                })
+                .collect(),
+        };
+
         Self {
             rev: meta.rev,
             real_time_ms: meta.real_time_ms,
@@ -531,6 +575,7 @@ impl Snapshot {
             market: market_rows,
             automation,
             civilization,
+            ai,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),

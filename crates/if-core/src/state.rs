@@ -195,6 +195,51 @@ impl Default for CivilizationState {
     }
 }
 
+/// 工业 AI 目标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Objective {
+    /// 扩张产能：优先建造/升级。
+    #[default]
+    Growth,
+    /// 现金流：卖出超过半仓的资源。
+    Cash,
+    /// 科研：队列空时研究最便宜的可用科技。
+    Research,
+}
+
+/// 一次 AI 决策（审计用）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiDecision {
+    pub at_sec: f64,
+    pub objective: Objective,
+    pub action: String,
+    pub reason: String,
+    pub inputs_hash: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiState {
+    pub enabled: bool,
+    pub objective: Objective,
+    /// 下一次允许决策的游戏秒。
+    pub next_decision_sec: f64,
+    pub log: Vec<AiDecision>,
+}
+
+impl Default for AiState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            objective: Objective::Growth,
+            next_decision_sec: 0.0,
+            log: Vec::new(),
+        }
+    }
+}
+
 /// 一局游戏的完整状态根。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -249,6 +294,9 @@ pub struct GameState {
 
     /// 文明与转生状态。
     pub civilization: CivilizationState,
+
+    /// 工业 AI。
+    pub ai: AiState,
 }
 
 impl Default for GameState {
@@ -271,6 +319,7 @@ impl Default for GameState {
             automation: AutomationState::default(),
             modifiers: Modifiers::default(),
             civilization: CivilizationState::default(),
+            ai: AiState::default(),
         }
     }
 }
@@ -296,6 +345,7 @@ impl GameState {
             automation: AutomationState::default(),
             modifiers: Modifiers::default(),
             civilization: CivilizationState::default(),
+            ai: AiState::default(),
         }
     }
 
@@ -473,6 +523,15 @@ impl GameState {
                 changed = true;
             }
         }
+        if !self.ai.next_decision_sec.is_finite() || self.ai.next_decision_sec < 0.0 {
+            self.ai.next_decision_sec = 0.0;
+            changed = true;
+        }
+        if self.ai.log.len() > 30 {
+            let overflow = self.ai.log.len() - 30;
+            self.ai.log.drain(0..overflow);
+            changed = true;
+        }
         changed
     }
 
@@ -559,6 +618,9 @@ impl GameState {
             if record.layer.trim().is_empty() {
                 return Err("转生记录缺少层 id");
             }
+        }
+        if !self.ai.next_decision_sec.is_finite() || self.ai.next_decision_sec < 0.0 {
+            return Err("AI 决策时间非法");
         }
         Ok(())
     }

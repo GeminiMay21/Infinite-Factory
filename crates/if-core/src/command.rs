@@ -130,6 +130,16 @@ pub enum EngineCommand {
         id: String,
         reply: Option<Sender<Ack>>,
     },
+    /// AI 开关。
+    AiToggle {
+        enabled: bool,
+        reply: Option<Sender<Ack>>,
+    },
+    /// AI 目标切换。
+    AiObjective {
+        objective: crate::state::Objective,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

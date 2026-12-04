@@ -19,6 +19,7 @@ use std::{
 use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
 
 use crate::{
+    ai,
     automation,
     calendar::Calendar,
     civilization,
@@ -292,6 +293,16 @@ impl EngineHandle {
         })
     }
 
+    /// AI 开关。
+    pub fn set_ai_enabled(&self, enabled: bool) -> Ack {
+        self.request(|reply| EngineCommand::AiToggle { enabled, reply })
+    }
+
+    /// AI 目标。
+    pub fn set_ai_objective(&self, objective: crate::state::Objective) -> Ack {
+        self.request(|reply| EngineCommand::AiObjective { objective, reply })
+    }
+
     /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
     fn request<F>(&self, build: F) -> Ack
     where
@@ -507,6 +518,18 @@ impl Engine {
                     );
                     self.refresh_modifiers();
                 }
+
+                if let Some(decision) = ai::tick(
+                    &mut self.state,
+                    self.game_config.defs(),
+                    self.game_config.techs(),
+                ) {
+                    eprintln!(
+                        "[if-core] AI 决策（{:?}）：{} —— {}",
+                        decision.objective, decision.action, decision.reason
+                    );
+                    self.refresh_modifiers();
+                }
             }
             // 节拍计数与暂停无关：它是"引擎还活着"的证据。游戏时间另由 `advance` 管。
             self.state.tick = self.state.tick.saturating_add(1);
@@ -698,6 +721,18 @@ impl Engine {
                     Err(error) => Ack::rejected_with(self.rev, error.code),
                 };
                 Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::AiToggle { enabled, reply } => {
+                ai::set_enabled(&mut self.state, enabled);
+                self.publish();
+                Self::reply(reply, Ack::ok(self.rev));
+                ControlFlow::Continue
+            }
+            EngineCommand::AiObjective { objective, reply } => {
+                ai::set_objective(&mut self.state, objective);
+                self.publish();
+                Self::reply(reply, Ack::ok(self.rev));
                 ControlFlow::Continue
             }
             EngineCommand::Quit => ControlFlow::Break,

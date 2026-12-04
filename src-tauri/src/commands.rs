@@ -193,6 +193,21 @@ pub async fn permanent_buy(state: State<'_, SharedEngine>, id: String) -> Result
     Ok(state.0.buy_permanent(&id))
 }
 
+/// AI 开关。
+#[tauri::command]
+pub async fn ai_toggle(state: State<'_, SharedEngine>, enabled: bool) -> Result<Ack, String> {
+    Ok(state.0.set_ai_enabled(enabled))
+}
+
+/// AI 目标：growth / cash / research。
+#[tauri::command]
+pub async fn ai_objective(
+    state: State<'_, SharedEngine>,
+    objective: if_core::Objective,
+) -> Result<Ack, String> {
+    Ok(state.0.set_ai_objective(objective))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {
