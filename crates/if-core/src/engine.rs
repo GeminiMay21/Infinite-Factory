@@ -1,11 +1,13 @@
-//! 引擎线程：固定节拍推进游戏时间，按拍发布不可变快照。
+//! 引擎线程：固定节拍推进游戏时间，按拍发布不可变快照，按拍处理命令。
 //!
 //! 线程模型（任务书 §2.2）：
-//! - 引擎线程独占 `GameState`，热路径无锁、无 IO、无 await。
-//! - UI 通过 `EngineHandle` 读快照（`RwLock<Arc<_>>`，读侧只取一次引用）或投递命令。
-//! - 关了窗口、最小化、托盘，引擎照常跑；退出必须显式 `Quit`。
+//! - 引擎线程**独占** `GameState`，热路径无锁、无 IO、无 await；
+//! - UI/托盘通过 `EngineHandle` 读快照或投递命令，命令在 tick 边界按序执行；
+//! - 关窗口、最小化、进托盘，引擎照常跑；退出必须显式 `Quit`，退出前一定落盘；
+//! - 写档不在引擎线程做：通过 `SaveSink` 投递给存储线程，引擎只等"是否完成"的回执。
 
 use std::{
+    fmt,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, RwLock,
@@ -14,20 +16,23 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender};
+use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
 
 use crate::{
+    calendar::Calendar,
     command::{Ack, EngineCommand},
-    snapshot::Snapshot,
+    config::Config,
+    offline::OfflineReport,
+    save::{SaveOutcome, SaveReason, SaveSink, SaveStatus},
+    snapshot::{Snapshot, SnapshotMeta},
     state::GameState,
 };
 
-/// 单拍允许推进的最大现实秒数。休眠唤醒后不会一次跳几十小时；
-/// 长离线由 `OfflineSimulator`（P2）按事件边界补算。
+/// 单拍允许推进的最大现实秒数。
+///
+/// 休眠唤醒后不会一次跳几十小时；长离线由 `offline::catch_up` 在启动时补算。
+/// P3 起会引入"单调时钟 + 墙钟"双校验来处理运行中的休眠。
 pub const MAX_DT_SECONDS: f64 = 5.0;
-
-/// 时间倍率（P0 固定 1×，P5 起可切换 2/5/10）。
-pub const SPEED: f64 = 1.0;
 
 /// 引擎运行参数。
 #[derive(Debug, Clone)]
@@ -36,6 +41,10 @@ pub struct EngineConfig {
     pub tick_foreground: Duration,
     /// 后台（窗口隐藏/最小化/失焦）节拍间隔。
     pub tick_background: Duration,
+    /// 前台自动存档间隔。
+    pub autosave_foreground: Duration,
+    /// 后台自动存档间隔。
+    pub autosave_background: Duration,
     /// 命令队列容量。
     pub channel_capacity: usize,
 }
@@ -45,19 +54,73 @@ impl Default for EngineConfig {
         Self {
             tick_foreground: Duration::from_millis(250),
             tick_background: Duration::from_millis(1000),
+            autosave_foreground: Duration::from_secs(60),
+            autosave_background: Duration::from_secs(300),
             channel_capacity: 64,
         }
     }
 }
 
 impl EngineConfig {
-    /// 测试用快节拍。
+    /// 测试用快节拍：40ms / 200ms，自动存档 50ms。
     pub fn fast() -> Self {
         Self {
             tick_foreground: Duration::from_millis(40),
             tick_background: Duration::from_millis(200),
+            autosave_foreground: Duration::from_millis(50),
+            autosave_background: Duration::from_millis(200),
             channel_capacity: 16,
         }
+    }
+
+    fn autosave_interval(&self, background: bool) -> Duration {
+        if background {
+            self.autosave_background
+        } else {
+            self.autosave_foreground
+        }
+    }
+}
+
+/// 启动参数：状态从哪来、配置是什么、有没有存档后端、离线补算结果。
+///
+/// 用「会话」而不是让引擎自己读盘，是为了让引擎保持纯逻辑：
+/// 加载、补算、崩溃恢复全部由外壳在启动前完成，引擎只接收最终状态。
+pub struct EngineSession {
+    pub state: GameState,
+    pub config: Arc<Config>,
+    pub offline: Option<OfflineReport>,
+    pub save: Option<Arc<dyn SaveSink>>,
+}
+
+impl fmt::Debug for EngineSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineSession")
+            .field("game_seconds", &self.state.game_seconds)
+            .field("offline", &self.offline.is_some())
+            .field("save", &self.save.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EngineSession {
+    pub fn new(config: Arc<Config>, state: GameState) -> Self {
+        Self {
+            state,
+            config,
+            offline: None,
+            save: None,
+        }
+    }
+
+    pub fn with_offline(mut self, report: OfflineReport) -> Self {
+        self.offline = Some(report);
+        self
+    }
+
+    pub fn with_save(mut self, sink: Arc<dyn SaveSink>) -> Self {
+        self.save = Some(sink);
+        self
     }
 }
 
@@ -95,17 +158,35 @@ impl EngineHandle {
         self.background.store(background, Ordering::Relaxed);
     }
 
-    /// 暂停 / 恢复。同步等待引擎回执（最多 800ms）。
-    ///
-    /// 注意：调用方不要在 Tauri 主线程同步调用，应用 async command。
+    /// 暂停 / 恢复。
     pub fn set_paused(&self, paused: bool) -> Ack {
-        let (reply_tx, reply_rx) = crossbeam_channel::bounded(1);
+        self.request(|reply| EngineCommand::SetPaused { paused, reply })
+    }
+
+    /// 切换倍率。
+    pub fn set_speed(&self, speed: f64) -> Ack {
+        self.request(|reply| EngineCommand::SetSpeed { speed, reply })
+    }
+
+    /// 请求立即存档。`wait` 为 true 时等落盘完成（退出流程用）。
+    pub fn save_now(&self, reason: SaveReason, wait: bool) -> Ack {
+        self.request(|reply| EngineCommand::SaveNow {
+            reason,
+            wait,
+            reply,
+        })
+    }
+
+    /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
+    fn request<F>(&self, build: F) -> Ack
+    where
+        F: FnOnce(Option<Sender<Ack>>) -> EngineCommand,
+    {
+        let (reply_tx, reply_rx) = bounded(1);
+        // 引擎每拍最多等一个 tick；500ms 足够，且不会让 UI 卡死。
         if self
             .tx
-            .send(EngineCommand::SetPaused {
-                paused,
-                reply: Some(reply_tx),
-            })
+            .send_timeout(build(Some(reply_tx)), Duration::from_millis(500))
             .is_err()
         {
             return Ack::rejected(self.snapshot().rev);
@@ -116,7 +197,7 @@ impl EngineHandle {
         }
     }
 
-    /// 通知引擎退出并等待线程结束。可重复调用。
+    /// 通知引擎退出并等待线程结束（退出前引擎会做最终存档）。可重复调用。
     pub fn shutdown(&self) {
         self.shutdown.store(true, Ordering::Relaxed);
         let _ = self.tx.send(EngineCommand::Quit);
@@ -126,58 +207,85 @@ impl EngineHandle {
             }
         }
     }
-}
 
-impl Drop for EngineHandle {
-    fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::Relaxed);
-        let _ = self.tx.send(EngineCommand::Quit);
-        if let Ok(mut guard) = self.join.lock() {
-            if let Some(handle) = guard.take() {
-                let _ = handle.join();
-            }
+    /// 引擎线程是否还在跑。
+    pub fn is_running(&self) -> bool {
+        match self.join.lock() {
+            Ok(guard) => guard.is_some(),
+            Err(_) => false,
         }
     }
 }
 
+impl Drop for EngineHandle {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 /// 引擎主体。只存在于引擎线程内部，不跨线程共享。
-#[derive(Debug)]
 pub struct Engine {
     state: GameState,
+    calendar: Calendar,
     shared: Arc<RwLock<Arc<Snapshot>>>,
     rx: Receiver<EngineCommand>,
     background: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
     config: EngineConfig,
+    save: Option<Arc<dyn SaveSink>>,
+    offline: Option<OfflineReport>,
     rev: u64,
     started: Instant,
+    last_save: Instant,
     tick_interval: Duration,
     engine_thread: String,
 }
 
+impl fmt::Debug for Engine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Engine")
+            .field("rev", &self.rev)
+            .field("thread", &self.engine_thread)
+            .field("paused", &self.state.paused)
+            .field("game_seconds", &self.state.game_seconds)
+            .field("save_enabled", &self.save.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Engine {
     /// 以默认线程名启动引擎。
-    pub fn start(config: EngineConfig) -> EngineHandle {
-        Self::start_named(config, "if-engine")
+    pub fn start(config: EngineConfig, session: EngineSession) -> EngineHandle {
+        Self::start_named(config, session, "if-engine")
     }
 
     /// 指定线程名的启动入口（测试里用不同名字便于区分）。
-    pub fn start_named(config: EngineConfig, thread_name: &str) -> EngineHandle {
-        let (tx, rx) = bounded(config.channel_capacity);
+    pub fn start_named(
+        config: EngineConfig,
+        session: EngineSession,
+        thread_name: &str,
+    ) -> EngineHandle {
+        let channel_capacity = config.channel_capacity.max(1);
+        let (tx, rx) = bounded(channel_capacity);
         let shared = Arc::new(RwLock::new(Arc::new(Snapshot::initial())));
         let shutdown = Arc::new(AtomicBool::new(false));
         let background = Arc::new(AtomicBool::new(false));
 
+        let calendar = Calendar::from_config(session.config.eras());
         let engine = Engine {
-            state: GameState::default(),
+            state: session.state,
+            calendar,
             shared: Arc::clone(&shared),
             rx,
             background: Arc::clone(&background),
             shutdown: Arc::clone(&shutdown),
             tick_interval: config.tick_foreground,
             config,
+            save: session.save,
+            offline: session.offline,
             rev: 0,
             started: Instant::now(),
+            last_save: Instant::now(),
             engine_thread: thread_name.to_string(),
         };
 
@@ -202,12 +310,14 @@ impl Engine {
         let mut last = Instant::now();
 
         loop {
+            // shutdown 标志是"尽快停"的快捷方式；无论从哪条路退出，
+            // 循环结束后都会走 finish() 做最终存档。
             if self.shutdown.load(Ordering::Relaxed) {
                 break;
             }
 
-            // 等待命令或节拍超时。用 recv_timeout 而非 sleep：命令到达即刻唤醒，
-            // 空闲时线程完全休眠，满足「后台 CPU < 1%」。
+            // 用 recv_timeout 而非 sleep：命令到达即刻唤醒，空闲时线程完全休眠，
+            // 满足「后台 CPU < 1%」。
             let interval = if self.background.load(Ordering::Relaxed) {
                 self.config.tick_background
             } else {
@@ -226,56 +336,157 @@ impl Engine {
             }
 
             // 命令批处理：本拍内到达的命令一次性消费，避免每条命令各推进一拍。
-            loop {
-                match self.rx.try_recv() {
-                    Ok(cmd) => {
-                        if matches!(self.handle(cmd), ControlFlow::Break) {
-                            return;
-                        }
-                    }
-                    Err(crossbeam_channel::TryRecvError::Empty) => break,
-                    Err(crossbeam_channel::TryRecvError::Disconnected) => return,
-                }
+            if self.drain_commands() {
+                break;
             }
 
             let now = Instant::now();
             let dt = now.duration_since(last).as_secs_f64().min(MAX_DT_SECONDS);
             last = now;
 
-            if !self.state.paused {
-                self.state.advance(dt, SPEED);
-            }
+            self.state.advance(dt);
+            // 节拍计数与暂停无关：它是"引擎还活着"的证据。游戏时间另由 `advance` 管。
             self.state.tick = self.state.tick.saturating_add(1);
+            self.maybe_autosave();
             self.publish();
         }
 
-        eprintln!("[if-core] 引擎线程已退出，最终快照 #{}", self.rev);
+        self.finish();
+    }
+
+    /// 消费队列里剩余命令。返回 true 表示收到退出。
+    fn drain_commands(&mut self) -> bool {
+        loop {
+            match self.rx.try_recv() {
+                Ok(cmd) => {
+                    if matches!(self.handle(cmd), ControlFlow::Break) {
+                        return true;
+                    }
+                }
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => return true,
+            }
+        }
     }
 
     fn handle(&mut self, cmd: EngineCommand) -> ControlFlow {
         match cmd {
             EngineCommand::SetPaused { paused, reply } => {
                 self.state.paused = paused;
-                // 先发布再回执：回执到达即代表「新状态已对 UI 可见」。
                 self.publish();
-                if let Some(reply) = reply {
-                    let _ = reply.send(Ack::ok(self.rev));
+                Self::reply(reply, Ack::ok(self.rev));
+                ControlFlow::Continue
+            }
+            EngineCommand::SetSpeed { speed, reply } => {
+                if self.state.set_speed(speed) {
+                    self.publish();
+                    Self::reply(reply, Ack::ok(self.rev));
+                } else {
+                    eprintln!("[if-core] 拒绝非法倍率：{speed}");
+                    Self::reply(reply, Ack::rejected_with(self.rev, "E_INVALID"));
                 }
+                ControlFlow::Continue
+            }
+            EngineCommand::SaveNow {
+                reason,
+                wait,
+                reply,
+            } => {
+                let outcome = self.persist(reason, wait);
+                self.publish();
+                let ack = if outcome.ok {
+                    Ack::ok(self.rev)
+                } else {
+                    eprintln!(
+                        "[if-core] 存档失败（{reason}）：{}",
+                        outcome.error.as_deref().unwrap_or("未知原因")
+                    );
+                    Ack::rejected_with(self.rev, "E_SAVE")
+                };
+                Self::reply(reply, ack);
                 ControlFlow::Continue
             }
             EngineCommand::Quit => ControlFlow::Break,
         }
     }
 
+    fn reply(reply: Option<Sender<Ack>>, ack: Ack) {
+        if let Some(reply) = reply {
+            let _ = reply.send(ack);
+        }
+    }
+
+    /// 自动存档：按前台/后台间隔节流，投递后立即返回（绝不阻塞引擎）。
+    fn maybe_autosave(&mut self) {
+        if self.save.is_none() {
+            return;
+        }
+        let interval = self
+            .config
+            .autosave_interval(self.background.load(Ordering::Relaxed));
+        if self.last_save.elapsed() >= interval {
+            self.last_save = Instant::now();
+            let outcome = self.persist(SaveReason::Auto, false);
+            if !outcome.ok {
+                eprintln!(
+                    "[if-core] 自动存档失败：{}",
+                    outcome.error.as_deref().unwrap_or("未知原因")
+                );
+            }
+        }
+    }
+
+    /// 把当前状态交给存储层。存档前刷新墙钟锚点，保证离线补算从"最后一刻"算起。
+    fn persist(&mut self, reason: SaveReason, wait: bool) -> SaveOutcome {
+        let Some(sink) = self.save.as_ref().map(Arc::clone) else {
+            return SaveOutcome::skipped(reason, "未启用持久化");
+        };
+        self.state.last_seen_wall_ms = real_time_ms();
+        sink.enqueue(self.state.clone(), reason, wait)
+    }
+
+    /// 退出流程：最终存档 → 写一行日志。
+    fn finish(&mut self) {
+        if self.save.is_some() {
+            let outcome = self.persist(SaveReason::Shutdown, true);
+            if outcome.ok {
+                eprintln!(
+                    "[if-core] 退出前存档完成：{} 字节 / {} ms",
+                    outcome.bytes, outcome.duration_ms
+                );
+            } else {
+                eprintln!(
+                    "[if-core] 退出前存档失败：{}",
+                    outcome.error.as_deref().unwrap_or("未知原因")
+                );
+            }
+        }
+        self.publish();
+        eprintln!(
+            "[if-core] 引擎线程已退出：rev={} 游戏时间={:.1}s 节拍={}",
+            self.rev, self.state.game_seconds, self.state.tick
+        );
+    }
+
     fn publish(&mut self) {
         self.rev = self.rev.saturating_add(1);
+        let save = self
+            .save
+            .as_ref()
+            .map(|sink| sink.status())
+            .unwrap_or_else(SaveStatus::disabled);
         let snapshot = Snapshot::build(
-            self.rev,
             &self.state,
-            self.started.elapsed().as_secs_f64(),
-            self.tick_interval.as_millis() as u64,
-            real_time_ms(),
-            &self.engine_thread,
+            &self.calendar,
+            SnapshotMeta {
+                rev: self.rev,
+                uptime_sec: self.started.elapsed().as_secs_f64(),
+                tick_interval_ms: self.tick_interval.as_millis() as u64,
+                real_time_ms: real_time_ms(),
+                engine_thread: &self.engine_thread,
+                save,
+                offline: self.offline,
+            },
         );
         let next = Arc::new(snapshot);
         match self.shared.write() {
@@ -285,9 +496,10 @@ impl Engine {
     }
 }
 
-fn real_time_ms() -> u64 {
+/// 当前现实时间（Unix 毫秒）。
+pub fn real_time_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+        .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
 }

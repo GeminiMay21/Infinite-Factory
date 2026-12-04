@@ -36,7 +36,28 @@ const gameDate = computed(() => {
   return `第 ${snapshot.year} 年 ${snapshot.month} 月 ${snapshot.day} 日 ${time}`;
 });
 
-const era = computed(() => engine.snapshot?.era ?? "——");
+const era = computed(() => engine.snapshot?.eraName ?? "——");
+
+const speedLabel = computed(() => {
+  const speed = engine.snapshot?.speed ?? 1;
+  return `${speed}×`;
+});
+
+const saveLabel = computed(() => {
+  const save = engine.snapshot?.save;
+  if (!save) return "等待存档信息";
+  if (save.lastError) return "存档异常";
+  if (save.saving) return "保存中…";
+  if (save.writes === 0) return "尚未保存";
+  const time = new Date(save.lastOkMs).toLocaleTimeString("zh-CN", { hour12: false });
+  return `已保存 ${time}`;
+});
+
+const saveClass = computed(() => ({
+  "pill--live": Boolean(engine.snapshot?.save) && !engine.snapshot?.save.lastError,
+  "pill--paused": Boolean(engine.snapshot?.save?.saving),
+  "pill--error": Boolean(engine.snapshot?.save?.lastError),
+}));
 
 const statusLabel = computed(() => {
   if (!engine.connected) return "未连接引擎";
@@ -67,14 +88,14 @@ const statusClass = computed(() => ({
           <small>Dashboard</small>
         </button>
         <p class="rail-note">
-          工厂 / 生产链 / 科技 / 市场 / 文明 / 档案等页面，按计划 P1–P7 接入真实数据后逐个开放。
+          工厂 / 生产链 / 科技 / 市场 / 文明 / 档案等页面，按计划 P2–P7 接入真实数据后逐个开放。
         </p>
       </nav>
 
       <div class="rail-foot">
         <span class="dot" :class="{ 'dot--live': engine.connected }" />
         <span class="mono">{{ engine.status?.engineThread ?? "if-engine" }}</span>
-        <span class="rail-version">v0.1.0 · P0</span>
+        <span class="rail-version">v0.1.0 · P1</span>
       </div>
     </aside>
 
@@ -92,7 +113,15 @@ const statusClass = computed(() => ({
           <span>纪元</span>
           <strong>{{ era }}</strong>
         </div>
+        <div class="topbar-cell">
+          <span>倍率</span>
+          <strong class="mono">{{ speedLabel }}</strong>
+        </div>
         <div class="topbar-spacer" />
+        <span class="pill" :class="saveClass">
+          <span class="dot" />
+          {{ saveLabel }}
+        </span>
         <span class="pill" :class="statusClass">
           <span class="dot" />
           {{ statusLabel }}

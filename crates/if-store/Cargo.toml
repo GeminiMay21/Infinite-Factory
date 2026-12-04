@@ -1,0 +1,11 @@
+[package]
+name = "if-store"
+description = "Infinite Factory 存档持久化：原子落盘、备份轮转、独立存储线程"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+if-core = { path = "../if-core" }
+serde = { workspace = true }
+crossbeam-channel = { workspace = true }

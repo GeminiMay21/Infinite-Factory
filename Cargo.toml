@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/if-core",
+    "crates/if-store",
     "src-tauri",
 ]
 
@@ -13,6 +14,7 @@ license = "proprietary"
 
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 crossbeam-channel = "0.5.17"
 
 # 发布构建：体积优先。

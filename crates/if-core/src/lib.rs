@@ -1,14 +1,21 @@
 //! # if-core —— Infinite Factory 游戏核心
 //!
 //! 纯逻辑 crate：不依赖 Tauri、不碰文件系统、不做 IO。
-//! 所有状态在 `GameState`，所有玩家操作是 `EngineCommand`，
-//! 引擎在独立线程以固定节拍推进，并通过不可变 `Snapshot` 对外发布。
+//! - 状态在 `GameState`，玩家操作是 `EngineCommand`，时间换算是 `Calendar`；
+//! - 引擎在独立线程按固定节拍推进，并通过不可变 `Snapshot` 对外发布；
+//! - 存档的编解码（含版本与校验和）在 `save`，落盘由 `if-store` 实现 `SaveSink`。
 //!
 //! ```no_run
-//! use if_core::{Engine, EngineConfig};
+//! use std::sync::Arc;
 //! use std::time::Duration;
 //!
-//! let handle = Engine::start(EngineConfig::default());
+//! use if_core::{Config, Engine, EngineConfig, EngineSession, GameState};
+//!
+//! let config = Arc::new(Config::embedded().expect("配置必须通过校验"));
+//! let now = if_core::engine::real_time_ms();
+//! let session = EngineSession::new(config, GameState::new(now, 42));
+//! let handle = Engine::start(EngineConfig::default(), session);
+//!
 //! std::thread::sleep(Duration::from_millis(300));
 //! let snapshot = handle.snapshot();
 //! println!("第 {} 年，节拍 {}", snapshot.year, snapshot.tick);
@@ -20,12 +27,20 @@
 
 pub mod calendar;
 pub mod command;
+pub mod config;
 pub mod engine;
+pub mod offline;
+pub mod save;
 pub mod snapshot;
 pub mod state;
 
-pub use calendar::CalendarDate;
+pub use calendar::{Calendar, CalendarDate};
 pub use command::{Ack, EngineCommand};
-pub use engine::{Engine, EngineConfig, EngineHandle, MAX_DT_SECONDS, SPEED};
+pub use config::{Config, ConfigError};
+pub use engine::{Engine, EngineConfig, EngineHandle, EngineSession, MAX_DT_SECONDS};
+pub use offline::{catch_up, OfflineReport, DEFAULT_OFFLINE_CAP_SECONDS};
+pub use save::{
+    SaveError, SaveOutcome, SaveReason, SaveSink, SaveStatus, STATE_SCHEMA_VERSION,
+};
 pub use snapshot::Snapshot;
-pub use state::GameState;
+pub use state::{GameState, SPEEDS};

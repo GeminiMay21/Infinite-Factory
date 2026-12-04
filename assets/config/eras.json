@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "calendar": {
+    "monthsPerYear": 12,
+    "daysPerMonth": 30,
+    "hoursPerDay": 24
+  },
+  "segments": [
+    { "fromYear": 1, "secondsPerYear": 600, "era": "industrial" },
+    { "fromYear": 11, "secondsPerYear": 1800, "era": "mechanical" },
+    { "fromYear": 51, "secondsPerYear": 3600, "era": "precision" },
+    { "fromYear": 201, "secondsPerYear": 7200, "era": "interstellar" },
+    { "fromYear": 1001, "secondsPerYear": 14400, "era": "cosmic" }
+  ],
+  "eras": [
+    {
+      "id": "industrial",
+      "name": "蒸汽工业",
+      "index": 0,
+      "unlocks": ["coal_power", "steam_engine"]
+    },
+    {
+      "id": "mechanical",
+      "name": "机械电气",
+      "index": 1,
+      "unlocks": ["electric_grid", "assembly_line"]
+    },
+    {
+      "id": "precision",
+      "name": "精密自动化",
+      "index": 2,
+      "unlocks": ["control_system", "robotics"]
+    },
+    {
+      "id": "interstellar",
+      "name": "星际工业",
+      "index": 3,
+      "unlocks": ["orbital_factory", "fusion_plant"]
+    },
+    {
+      "id": "cosmic",
+      "name": "宇宙纪元",
+      "index": 4,
+      "unlocks": ["stellar_engineering", "matter_forge"]
+    }
+  ]
+}

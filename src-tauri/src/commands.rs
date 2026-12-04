@@ -1,15 +1,16 @@
 //! IPC 命令层：前端可见的全部入口。
 //!
 //! 约定：
-//! - 读接口（`engine_status` / `state_snapshot`）必须是 O(1)，同步执行。
-//! - 写接口可能等待引擎回执，一律 `async`，避免阻塞主线程。
+//! - 读接口（`engine_status` / `state_snapshot` / `boot_report`）O(1)，同步执行；
+//! - 写接口可能等待引擎回执，一律 `async`，绝不阻塞主线程；
+//! - 所有返回结构都带 `rev` 或明确的错误，前端不做规则计算。
 
 use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
 
-use if_core::Snapshot;
+use if_core::{Ack, SaveReason, Snapshot};
 
-use crate::SharedEngine;
+use crate::{BootReport, SharedEngine};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,10 +19,19 @@ pub struct EngineStatus {
     pub paused: bool,
     pub rev: u64,
     pub tick: u64,
+    pub year: u32,
+    pub era_name: String,
+    pub speed: f64,
     pub uptime_sec: f64,
     pub background: bool,
     pub tick_interval_ms: u64,
     pub engine_thread: String,
+    /// 成功写盘次数。
+    pub save_writes: u64,
+    /// 最近一次存档时间（Unix 毫秒，0 表示尚未成功落盘）。
+    pub last_save_ms: u64,
+    /// 最近一次存档错误。
+    pub save_error: Option<String>,
 }
 
 /// 引擎运行状态（顶部状态条、托盘共用）。
@@ -29,14 +39,20 @@ pub struct EngineStatus {
 pub fn engine_status(state: State<'_, SharedEngine>) -> EngineStatus {
     let snapshot = state.0.snapshot();
     EngineStatus {
-        running: true,
+        running: state.0.is_running(),
         paused: snapshot.paused,
         rev: snapshot.rev,
         tick: snapshot.tick,
+        year: snapshot.year,
+        era_name: snapshot.era_name.clone(),
+        speed: snapshot.speed,
         uptime_sec: snapshot.uptime_sec,
         background: state.0.is_background(),
         tick_interval_ms: snapshot.tick_interval_ms,
         engine_thread: snapshot.engine_thread.clone(),
+        save_writes: snapshot.save.writes,
+        last_save_ms: snapshot.save.last_ok_ms,
+        save_error: snapshot.save.last_error.clone(),
     }
 }
 
@@ -50,10 +66,28 @@ pub fn state_snapshot(state: State<'_, SharedEngine>, since_rev: Option<u64>) ->
     Some((*snapshot).clone())
 }
 
-/// 暂停 / 恢复引擎（会影响游戏时间，但不停止引擎线程）。
+/// 暂停 / 恢复引擎（冻结游戏时间，不停止线程）。
 #[tauri::command]
-pub async fn engine_pause(state: State<'_, SharedEngine>, paused: bool) -> Result<bool, String> {
-    Ok(state.0.set_paused(paused).ok)
+pub async fn engine_pause(state: State<'_, SharedEngine>, paused: bool) -> Result<Ack, String> {
+    Ok(state.0.set_paused(paused))
+}
+
+/// 切换时间倍率（1 / 2 / 5 / 10）。
+#[tauri::command]
+pub async fn engine_speed(state: State<'_, SharedEngine>, speed: f64) -> Result<Ack, String> {
+    Ok(state.0.set_speed(speed))
+}
+
+/// 手动存档。立即返回，不阻塞引擎：落盘结果通过快照里的 `save` 状态体现。
+#[tauri::command]
+pub async fn save_now(state: State<'_, SharedEngine>) -> Result<Ack, String> {
+    Ok(state.0.save_now(SaveReason::Manual, false))
+}
+
+/// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
+#[tauri::command]
+pub fn boot_report(report: State<'_, BootReport>) -> BootReport {
+    report.inner().clone()
 }
 
 /// 隐藏到托盘（不结束进程）。
@@ -62,11 +96,14 @@ pub fn window_hide(window: WebviewWindow) {
     let _ = window.hide();
 }
 
-/// 保存并完全退出。P1 接入存档后，这里会先落盘再退出。
+/// 保存并完全退出：先让引擎做最终存档、再停存储线程，最后退进程。
+///
+/// 落盘可能要几百毫秒，所以放到后台线程，命令本身立即返回。
 #[tauri::command]
-pub async fn app_quit(app: AppHandle, state: State<'_, SharedEngine>) -> Result<(), String> {
-    crate::log("收到退出请求：停止引擎");
-    state.0.shutdown();
-    app.exit(0);
-    Ok(())
+pub fn app_quit(app: AppHandle) {
+    crate::log("收到退出请求：开始落盘并停止服务");
+    std::thread::spawn(move || {
+        crate::shutdown_services(&app);
+        app.exit(0);
+    });
 }

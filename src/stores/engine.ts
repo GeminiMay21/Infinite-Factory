@@ -2,9 +2,14 @@ import { defineStore } from "pinia";
 import { ref, shallowRef } from "vue";
 
 import {
+  fetchBootReport,
   fetchSnapshot,
   fetchStatus,
+  saveNow as invokeSaveNow,
   setPaused,
+  setSpeed,
+  type Ack,
+  type BootReport,
   type EngineStatus,
   type Snapshot,
 } from "../api/ipc";
@@ -17,12 +22,15 @@ const BACKGROUND_MS = 1000;
 export const useEngineStore = defineStore("engine", () => {
   const snapshot = shallowRef<Snapshot | null>(null);
   const status = shallowRef<EngineStatus | null>(null);
+  const boot = shallowRef<BootReport | null>(null);
   const connected = ref(false);
   const lastError = ref<string | null>(null);
   /** 每次收到新快照自增，用来驱动"心跳"指示灯。 */
   const heartbeat = ref(0);
   /** 最近一次成功同步的本机时间。 */
   const syncedAt = ref(0);
+  /** 最近一次手动存档的时间（本地时间戳）。 */
+  const lastManualSave = ref(0);
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
@@ -64,6 +72,7 @@ export const useEngineStore = defineStore("engine", () => {
     if (running) return;
     running = true;
     void poll().then(schedule);
+    void refreshBootReport();
   }
 
   function stop(): void {
@@ -74,10 +83,64 @@ export const useEngineStore = defineStore("engine", () => {
     }
   }
 
-  async function togglePause(): Promise<void> {
-    const next = !(snapshot.value?.paused ?? false);
+  async function refreshBootReport(): Promise<void> {
     try {
-      await setPaused(next);
+      boot.value = await fetchBootReport();
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  /** 统一的命令失败提示：把错误码翻译成可读文案。 */
+  function describe(ack: Ack): string | null {
+    if (ack.ok) return null;
+    switch (ack.code) {
+      case "E_INVALID":
+        return "该操作在当前状态下不可用";
+      case "E_SAVE":
+        return "存档写入失败，请查看日志";
+      case "E_ENGINE":
+        return "引擎未响应，请稍后重试";
+      default:
+        return "操作被拒绝";
+    }
+  }
+
+  async function setPausedState(paused: boolean): Promise<void> {
+    try {
+      const ack = await setPaused(paused);
+      const problem = describe(ack);
+      if (problem) lastError.value = problem;
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+    }
+    await poll();
+  }
+
+  async function togglePause(): Promise<void> {
+    await setPausedState(!(snapshot.value?.paused ?? false));
+  }
+
+  async function changeSpeed(speed: number): Promise<void> {
+    try {
+      const ack = await setSpeed(speed);
+      const problem = describe(ack);
+      if (problem) lastError.value = problem;
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+    }
+    await poll();
+  }
+
+  async function saveNow(): Promise<void> {
+    try {
+      const ack = await invokeSaveNow();
+      const problem = describe(ack);
+      if (problem) {
+        lastError.value = problem;
+      } else {
+        lastManualSave.value = Date.now();
+      }
     } catch (error) {
       lastError.value = error instanceof Error ? error.message : String(error);
     }
@@ -87,12 +150,18 @@ export const useEngineStore = defineStore("engine", () => {
   return {
     snapshot,
     status,
+    boot,
     connected,
     lastError,
     heartbeat,
     syncedAt,
+    lastManualSave,
     start,
     stop,
+    refreshBootReport,
     togglePause,
+    setPausedState,
+    changeSpeed,
+    saveNow,
   };
 });

@@ -1,36 +1,71 @@
-//! 命令契约：UI → 引擎的唯一入口。
+//! 命令契约：UI / 托盘 → 引擎的唯一入口。
 //!
-//! P0 只有暂停与退出；后续每个玩家操作都会是一个 `EngineCommand` 变体，
-//! 由引擎在 tick 边界按队列顺序执行，保证 `GameState` 全程单线程独占。
+//! 规则：
+//! - 所有命令都由引擎在 tick 边界按队列顺序执行，`GameState` 全程单线程独占；
+//! - 每个命令返回 `Ack`（含执行时的快照版本），前端在下一帧快照里看到结果；
+//! - 命令处理必须 < 1ms：写库、导出这类重活一律转投递，不在引擎线程做。
 
 use crossbeam_channel::Sender;
 use serde::Serialize;
 
+use crate::save::SaveReason;
+
 /// 命令回执。`rev` 是执行命令时的快照版本，前端据此对齐刷新。
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ack {
     pub ok: bool,
     pub rev: u64,
+    /// 失败时的机器可读错误码（对应开发计划 §4.5），成功时为 `None`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
 }
 
 impl Ack {
     pub fn ok(rev: u64) -> Self {
-        Self { ok: true, rev }
+        Self {
+            ok: true,
+            rev,
+            code: None,
+        }
     }
 
     pub fn rejected(rev: u64) -> Self {
-        Self { ok: false, rev }
+        Self {
+            ok: false,
+            rev,
+            code: Some("E_ENGINE"),
+        }
+    }
+
+    pub fn rejected_with(rev: u64, code: &'static str) -> Self {
+        Self {
+            ok: false,
+            rev,
+            code: Some(code),
+        }
     }
 }
 
+/// 引擎命令。
 #[derive(Debug)]
 pub enum EngineCommand {
-    /// 暂停 / 恢复。`reply` 为可选回执通道。
+    /// 暂停 / 恢复。
     SetPaused {
         paused: bool,
         reply: Option<Sender<Ack>>,
     },
-    /// 退出引擎主循环（由托盘或应用退出触发）。
+    /// 切换时间倍率（必须在 `state::SPEEDS` 白名单内）。
+    SetSpeed {
+        speed: f64,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 请求立刻落盘。`wait` 为 true 时引擎会等存储线程回执（仅退出流程使用）。
+    SaveNow {
+        reason: SaveReason,
+        wait: bool,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

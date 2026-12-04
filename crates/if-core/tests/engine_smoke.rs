@@ -1,12 +1,34 @@
-//! 引擎线程的集成测试：证明"引擎独立于 UI 持续运行"这一 P0 验收项。
+//! 引擎线程的集成测试。
+//!
+//! 覆盖 P1 验收项：
+//! - 引擎独立于 UI 持续运行（关窗口后仍在推进）；
+//! - 暂停只冻结游戏时间，不冻结线程；
+//! - 倍率切换、非法倍率拒绝；
+//! - 自动存档按间隔发生，退出时一定有一次最终存档。
 
-use std::{thread::sleep, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    thread::sleep,
+    time::Duration,
+};
 
-use if_core::{Engine, EngineConfig};
+use if_core::{
+    save::{SaveOutcome, SaveSink, SaveStatus},
+    Config, Engine, EngineConfig, EngineSession, GameState, SaveReason,
+};
+
+fn session(state: GameState) -> EngineSession {
+    let config = Arc::new(Config::embedded().expect("仓库内配置必须通过校验"));
+    EngineSession::new(config, state)
+}
+
+fn fresh_state() -> GameState {
+    GameState::new(1_000, 42)
+}
 
 #[test]
 fn engine_advances_time_and_rev() {
-    let handle = Engine::start(EngineConfig::fast());
+    let handle = Engine::start(EngineConfig::fast(), session(fresh_state()));
     sleep(Duration::from_millis(250));
     let first = handle.snapshot();
     sleep(Duration::from_millis(250));
@@ -22,11 +44,12 @@ fn engine_advances_time_and_rev() {
         second.game_seconds
     );
     assert_eq!(second.engine_thread, "if-engine");
+    assert_eq!(second.year, 1);
 }
 
 #[test]
 fn pause_freezes_game_time_but_not_the_thread() {
-    let handle = Engine::start(EngineConfig::fast());
+    let handle = Engine::start(EngineConfig::fast(), session(fresh_state()));
     sleep(Duration::from_millis(150));
 
     let ack = handle.set_paused(true);
@@ -49,26 +72,138 @@ fn pause_freezes_game_time_but_not_the_thread() {
 
 #[test]
 fn background_mode_uses_slower_tick() {
-    let handle = Engine::start(EngineConfig::fast());
+    let handle = Engine::start(EngineConfig::fast(), session(fresh_state()));
     handle.set_background(true);
     sleep(Duration::from_millis(500));
     let snapshot = handle.snapshot();
     handle.shutdown();
 
-    assert!(handle_is_background(&snapshot), "后台节拍应放缓");
+    assert!(
+        snapshot.tick_interval_ms >= 200,
+        "后台节拍应放缓，实际 {}ms",
+        snapshot.tick_interval_ms
+    );
 }
 
-fn handle_is_background(snapshot: &if_core::Snapshot) -> bool {
-    snapshot.tick_interval_ms >= 200
+#[test]
+fn speed_command_changes_rate_and_rejects_invalid() {
+    let handle = Engine::start(EngineConfig::fast(), session(fresh_state()));
+    sleep(Duration::from_millis(150));
+
+    let accepted = handle.set_speed(10.0);
+    assert!(accepted.ok);
+
+    sleep(Duration::from_millis(150));
+    let after = handle.snapshot();
+    assert_eq!(after.speed, 10.0);
+
+    let rejected = handle.set_speed(3.0);
+    assert!(!rejected.ok, "白名单外的倍率应被拒绝");
+    assert_eq!(rejected.code, Some("E_INVALID"));
+    assert_eq!(handle.snapshot().speed, 10.0, "拒绝后倍率不应变化");
+
+    handle.shutdown();
 }
 
 #[test]
 fn shutdown_is_idempotent() {
-    let handle = Engine::start(EngineConfig::fast());
+    let handle = Engine::start(EngineConfig::fast(), session(fresh_state()));
     sleep(Duration::from_millis(200));
     handle.shutdown();
     handle.shutdown();
     let snapshot = handle.snapshot();
     assert!(snapshot.rev >= 1, "至少应发布过初始快照");
     assert!(snapshot.tick > 0, "关闭前引擎应已推进过节拍");
+    assert!(!handle.is_running(), "关闭后线程不应仍在运行");
+}
+
+/// 记录型存储后端：不碰文件系统，只记录"谁在什么时候要求存档"。
+#[derive(Debug, Default)]
+struct RecordingSink {
+    calls: Mutex<Vec<SaveReason>>,
+    waits: Mutex<Vec<bool>>,
+    status: Mutex<SaveStatus>,
+}
+
+impl RecordingSink {
+    fn new() -> Self {
+        Self {
+            status: Mutex::new(SaveStatus {
+                enabled: true,
+                ..SaveStatus::default()
+            }),
+            ..Self::default()
+        }
+    }
+
+    fn reasons(&self) -> Vec<SaveReason> {
+        self.calls.lock().expect("poisoned").clone()
+    }
+}
+
+impl SaveSink for RecordingSink {
+    fn enqueue(&self, _state: GameState, reason: SaveReason, wait: bool) -> SaveOutcome {
+        self.calls.lock().expect("poisoned").push(reason);
+        self.waits.lock().expect("poisoned").push(wait);
+        let mut status = self.status.lock().expect("poisoned");
+        status.writes += 1;
+        status.last_ok_ms = 1;
+        status.last_duration_ms = 1;
+        status.last_bytes = 64;
+        SaveOutcome {
+            ok: true,
+            reason,
+            saved_at_ms: 1,
+            bytes: 64,
+            duration_ms: 1,
+            error: None,
+        }
+    }
+
+    fn status(&self) -> SaveStatus {
+        self.status.lock().expect("poisoned").clone()
+    }
+}
+
+#[test]
+fn autosave_fires_on_interval_and_on_shutdown() {
+    let sink = Arc::new(RecordingSink::new());
+    let session = session(fresh_state()).with_save(sink.clone());
+    let handle = Engine::start(EngineConfig::fast(), session);
+
+    sleep(Duration::from_millis(220));
+    assert!(
+        !sink.reasons().is_empty(),
+        "自动存档应按 50ms 间隔触发"
+    );
+    assert!(handle.snapshot().save.writes > 0, "快照应反映存档状态");
+
+    handle.shutdown();
+    let reasons = sink.reasons();
+    assert_eq!(
+        reasons.last(),
+        Some(&SaveReason::Shutdown),
+        "退出时必须有一次最终存档，实际 {reasons:?}"
+    );
+    // 退档是等待落盘的（wait = true），自动存档不等待。
+    let waits = sink.waits.lock().expect("poisoned").clone();
+    assert_eq!(waits.last(), Some(&true));
+    assert!(
+        waits.iter().filter(|wait| **wait).count() >= 1,
+        "至少有一次同步等待的写档"
+    );
+}
+
+#[test]
+fn manual_save_is_accepted_and_visible_in_snapshot() {
+    let sink = Arc::new(RecordingSink::new());
+    let session = session(fresh_state()).with_save(sink.clone());
+    let handle = Engine::start(EngineConfig::fast(), session);
+
+    let ack = handle.save_now(SaveReason::Manual, false);
+    assert!(ack.ok);
+    assert!(ack.rev >= 1);
+    assert!(sink.reasons().contains(&SaveReason::Manual));
+
+    handle.shutdown();
 }

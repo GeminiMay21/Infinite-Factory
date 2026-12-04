@@ -6,40 +6,97 @@ import { useEngineStore } from "../stores/engine";
 
 const engine = useEngineStore();
 
-const snapshot = computed(() => engine.snapshot);
+const SPEEDS = [1, 2, 5, 10];
 
-function formatUptime(seconds: number): string {
+const snapshot = computed(() => engine.snapshot);
+const save = computed(() => snapshot.value?.save ?? null);
+const boot = computed(() => engine.boot);
+const offline = computed(() => boot.value?.offline ?? null);
+const paused = computed(() => Boolean(snapshot.value?.paused));
+
+function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const rest = total % 60;
-  if (hours > 0) return `${hours}h ${minutes}m ${rest}s`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
   if (minutes > 0) return `${minutes}m ${rest}s`;
   return `${rest}s`;
 }
 
-const cards = computed(() => {
+function formatClock(ms: number): string {
+  if (!ms) return "——";
+  return new Date(ms).toLocaleString("zh-CN", { hour12: false });
+}
+
+const stats = computed(() => {
   const current = snapshot.value;
+  const currentSave = save.value;
   return [
     {
       label: "游戏年份",
       value: current ? `第 ${current.year} 年` : "——",
-      hint: current ? `${current.era}` : "等待引擎快照",
+      hint: current ? `${current.month} 月 ${current.day} 日 · ${current.eraName}` : "等待引擎快照",
     },
     {
-      label: "引擎节拍",
-      value: current ? current.tick.toLocaleString("zh-CN") : "——",
-      hint: current ? `间隔 ${current.tickIntervalMs} ms` : "——",
+      label: "累计游玩",
+      value: current ? formatDuration(current.playSeconds) : "——",
+      hint: "现实时间，含离线补算",
     },
     {
-      label: "运行时长",
-      value: current ? formatUptime(current.uptimeSec) : "——",
-      hint: "引擎线程独立计时",
+      label: "存档次数",
+      value: currentSave ? currentSave.writes.toLocaleString("zh-CN") : "——",
+      hint: currentSave?.lastOkMs ? `最近 ${formatClock(currentSave.lastOkMs)}` : "尚未落盘",
     },
     {
-      label: "快照版本",
-      value: current ? `#${current.rev.toLocaleString("zh-CN")}` : "——",
-      hint: "单调递增，未变化不重绘",
+      label: "时间倍率",
+      value: current ? `${current.speed}×` : "——",
+      hint: "1 / 2 / 5 / 10 可切换",
+    },
+  ];
+});
+
+const storageRows = computed(() => {
+  const currentBoot = boot.value;
+  const currentSave = save.value;
+  const report = offline.value;
+  return [
+    {
+      name: "数据目录",
+      value: currentBoot?.dataDir ?? "——",
+      ok: Boolean(currentBoot),
+    },
+    {
+      name: "启动来源",
+      value: !currentBoot
+        ? "——"
+        : currentBoot.recoveredFromBackup
+          ? "从备份恢复"
+          : currentBoot.saveLoaded
+            ? "读取存档"
+            : "新游戏",
+      ok: !currentBoot?.recoveredFromBackup,
+    },
+    {
+      name: "离线补算",
+      value: report
+        ? `${formatDuration(report.awaySeconds)} → ${Math.floor(report.simulatedSeconds)} 游戏秒${
+            report.capped ? "（已截断）" : ""
+          }`
+        : "无间隔",
+      ok: !report || report.simulatedSeconds > 0,
+    },
+    {
+      name: "存档结构",
+      value: currentBoot ? `v${currentBoot.schemaVersion}` : "——",
+      ok: true,
+    },
+    {
+      name: "最近写盘",
+      value: currentSave?.lastOkMs
+        ? `${formatClock(currentSave.lastOkMs)} · ${currentSave.lastDurationMs}ms · ${currentSave.lastBytes}B`
+        : "——",
+      ok: !currentSave?.lastError,
     },
   ];
 });
@@ -58,9 +115,9 @@ const diagnostics = computed(() => {
       ok: (current?.tick ?? 0) > 0,
     },
     {
-      name: "游戏时间",
-      value: current ? `${current.gameSeconds.toFixed(1)} 游戏秒` : "——",
-      ok: (current?.gameSeconds ?? 0) > 0,
+      name: "快照版本",
+      value: current ? `#${current.rev.toLocaleString("zh-CN")}` : "——",
+      ok: (current?.rev ?? 0) > 0,
     },
     {
       name: "节拍模式",
@@ -69,18 +126,28 @@ const diagnostics = computed(() => {
     },
     {
       name: "最近同步",
-      value: engine.syncedAt
-        ? new Date(engine.syncedAt).toLocaleTimeString("zh-CN", { hour12: false })
-        : "——",
+      value: engine.syncedAt ? formatClock(engine.syncedAt) : "——",
       ok: engine.connected,
     },
   ];
 });
 
-const paused = computed(() => Boolean(snapshot.value?.paused));
+const saveTone = computed(() => {
+  if (save.value?.lastError) return "error";
+  if (save.value?.saving) return "busy";
+  return "ok";
+});
 
 async function onTogglePause(): Promise<void> {
   await engine.togglePause();
+}
+
+async function onChangeSpeed(speed: number): Promise<void> {
+  await engine.changeSpeed(speed);
+}
+
+async function onSaveNow(): Promise<void> {
+  await engine.saveNow();
 }
 
 async function onHide(): Promise<void> {
@@ -88,7 +155,7 @@ async function onHide(): Promise<void> {
 }
 
 async function onQuit(): Promise<void> {
-  const confirmed = window.confirm("完全退出后后台生产会停止。确定退出吗？");
+  const confirmed = window.confirm("完全退出会先写入存档，然后停止引擎与后台生产。确定退出吗？");
   if (!confirmed) return;
   await quitApp();
 }
@@ -98,23 +165,39 @@ async function onQuit(): Promise<void> {
   <div class="dashboard">
     <section class="card hero">
       <div class="hero-main">
-        <p class="eyebrow">P0 · 工程基线</p>
-        <h1>工业文明，持续进化</h1>
+        <p class="eyebrow">P1 · 后台运行内核</p>
+        <h1>存档即承诺，挂机不断线</h1>
         <p class="lede">
-          引擎已在独立线程运行，与界面解耦。关闭窗口只会隐藏到托盘，生产与时间推进不会中断。
+          引擎在独立线程推进，存档由独立存储线程原子落盘。关窗只隐藏到托盘；退出前一定存档；
+          下次启动按现实时间补算离线，并在报告里说明补了多少。
         </p>
       </div>
 
       <div class="hero-pulse" :class="{ 'is-paused': paused }">
         <div class="pulse-ring" :key="engine.heartbeat">
-          <span class="pulse-value mono">{{ snapshot?.tick ?? 0 }}</span>
+          <span class="pulse-value mono">{{ snapshot?.year ?? 0 }}</span>
         </div>
-        <span class="pulse-label">{{ paused ? "已暂停（时间冻结）" : "引擎心跳" }}</span>
+        <span class="pulse-label">{{ paused ? "已暂停（时间冻结）" : `第 ${snapshot?.year ?? 1} 年` }}</span>
       </div>
     </section>
 
+    <p v-if="engine.lastError" class="banner banner--error">
+      操作未完成：{{ engine.lastError }}
+    </p>
+
+    <p v-if="offline && offline.awaySeconds > 0" class="banner" :class="{ 'banner--warn': offline.capped || offline.clockSkew }">
+      本次启动补算了 {{ formatDuration(offline.awaySeconds) }} 的现实间隔，
+      折算为 {{ Math.floor(offline.simulatedSeconds) }} 游戏秒。
+      <span v-if="offline.capped">离线补算已达上限（30 天），超出部分未计入。</span>
+      <span v-if="offline.clockSkew">检测到系统时间回拨，本次未推进时间。</span>
+    </p>
+
+    <p v-if="boot?.recoveredFromBackup" class="banner banner--warn">
+      主存档损坏，已自动从备份恢复。原因：{{ boot.recoveryReason ?? "未知" }}
+    </p>
+
     <section class="grid">
-      <article v-for="card in cards" :key="card.label" class="card stat">
+      <article v-for="card in stats" :key="card.label" class="card stat">
         <span class="stat-label">{{ card.label }}</span>
         <strong class="stat-value mono">{{ card.value }}</strong>
         <span class="stat-hint">{{ card.hint }}</span>
@@ -124,46 +207,77 @@ async function onQuit(): Promise<void> {
     <section class="columns">
       <article class="card panel">
         <header class="panel-head">
-          <h2>运行诊断</h2>
-          <span class="panel-tag">实时</span>
+          <h2>存档与恢复</h2>
+          <span class="panel-tag" :class="`panel-tag--${saveTone}`">
+            {{ save?.saving ? "写入中" : save?.lastError ? "异常" : "正常" }}
+          </span>
         </header>
         <ul class="diag">
-          <li v-for="row in diagnostics" :key="row.name">
+          <li v-for="row in storageRows" :key="row.name">
             <span class="dot" :class="{ 'dot--live': row.ok, 'dot--error': !row.ok }" />
             <span class="diag-name">{{ row.name }}</span>
             <span class="diag-value mono">{{ row.value }}</span>
           </li>
         </ul>
+        <p v-if="save?.lastError" class="inline-error">存档错误：{{ save.lastError }}</p>
       </article>
 
       <article class="card panel">
         <header class="panel-head">
           <h2>控制台</h2>
-          <span class="panel-tag">P0 可用</span>
+          <span class="panel-tag">P1 可用</span>
         </header>
+
+        <div class="speed-group" role="group" aria-label="时间倍率">
+          <button
+            v-for="speed in SPEEDS"
+            :key="speed"
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': (snapshot?.speed ?? 1) === speed }"
+            @click="onChangeSpeed(speed)"
+          >
+            {{ speed }}×
+          </button>
+        </div>
 
         <div class="controls">
           <button class="btn btn--primary" type="button" @click="onTogglePause">
             {{ paused ? "恢复运行" : "暂停游戏" }}
           </button>
+          <button class="btn" type="button" @click="onSaveNow">立即保存</button>
           <button class="btn" type="button" @click="onHide">隐藏到托盘</button>
           <button class="btn btn--danger" type="button" @click="onQuit">完全退出</button>
         </div>
 
         <p class="note">
-          关闭窗口 = 隐藏到托盘，引擎继续跑；托盘菜单可恢复窗口、暂停、查看状态或完全退出。
+          关闭窗口 = 隐藏到托盘，引擎与自动存档继续；托盘菜单可唤回窗口、暂停、立即保存或完全退出。
         </p>
       </article>
     </section>
 
+    <section class="card panel">
+      <header class="panel-head">
+        <h2>运行诊断</h2>
+        <span class="panel-tag">实时</span>
+      </header>
+      <ul class="diag diag--grid">
+        <li v-for="row in diagnostics" :key="row.name">
+          <span class="dot" :class="{ 'dot--live': row.ok, 'dot--error': !row.ok }" />
+          <span class="diag-name">{{ row.name }}</span>
+          <span class="diag-value mono">{{ row.value }}</span>
+        </li>
+      </ul>
+    </section>
+
     <section class="card next">
       <div>
-        <p class="eyebrow">下一阶段 P1 · 后台运行内核</p>
-        <h2>存档、退出恢复与托盘状态</h2>
+        <p class="eyebrow">下一阶段 P2 · 基础生产与离线结算</p>
+        <h2>铁矿 → 铁锭 → 钢材，跑通第一条产线</h2>
       </div>
       <p class="next-body">
-        P0 已打通「Tauri 外壳 → 引擎线程 → 快照 → 前端」全链路。P1 接 SQLite 存档、版本化迁移、
-        退出前落盘与托盘实时状态，让这台工厂真正具备 7×24 运行的地基。
+        P1 已把「配置、日历、存档、离线、托盘、单实例」的地基打完。P2 接入 Dec 大数、
+        资源库存、建筑与配方求解器，让离线补算不再只推进时间，而是真正按生产链产出。
       </p>
     </section>
   </div>
@@ -200,9 +314,10 @@ async function onQuit(): Promise<void> {
 
 .lede {
   margin-top: 8px;
-  max-width: 620px;
+  max-width: 640px;
   color: var(--text-dim);
   font-size: 13px;
+  line-height: 1.75;
 }
 
 .hero-pulse {
@@ -231,8 +346,8 @@ async function onQuit(): Promise<void> {
 }
 
 .pulse-value {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 650;
 }
 
 .pulse-label {
@@ -250,6 +365,27 @@ async function onQuit(): Promise<void> {
     transform: scale(1);
     opacity: 1;
   }
+}
+
+.banner {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(47, 123, 255, 0.28);
+  background: var(--accent-weak);
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.banner--warn {
+  border-color: rgba(245, 166, 35, 0.4);
+  background: rgba(245, 166, 35, 0.1);
+}
+
+.banner--error {
+  border-color: rgba(255, 95, 95, 0.45);
+  background: rgba(255, 95, 95, 0.1);
 }
 
 .grid {
@@ -313,6 +449,16 @@ async function onQuit(): Promise<void> {
   letter-spacing: 0.08em;
 }
 
+.panel-tag--error {
+  background: rgba(255, 95, 95, 0.14);
+  color: var(--red);
+}
+
+.panel-tag--busy {
+  background: rgba(245, 166, 35, 0.14);
+  color: var(--amber);
+}
+
 .diag {
   display: flex;
   flex-direction: column;
@@ -320,6 +466,12 @@ async function onQuit(): Promise<void> {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.diag--grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
 }
 
 .diag li {
@@ -334,14 +486,46 @@ async function onQuit(): Promise<void> {
   border-top: 1px solid var(--border);
 }
 
+.diag--grid li + li {
+  border-top: none;
+}
+
 .diag-name {
   color: var(--text-dim);
   font-size: 12.5px;
+  flex: none;
 }
 
 .diag-value {
   margin-left: auto;
   font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 62%;
+  text-align: right;
+}
+
+.speed-group {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.chip--active {
+  border-color: rgba(47, 123, 255, 0.5);
+  background: var(--accent-weak);
+  color: var(--accent);
 }
 
 .controls {
@@ -355,6 +539,13 @@ async function onQuit(): Promise<void> {
   color: var(--text-faint);
   font-size: 11.5px;
   line-height: 1.7;
+}
+
+.inline-error {
+  margin-top: 12px;
+  color: var(--red);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .next {
@@ -371,7 +562,7 @@ async function onQuit(): Promise<void> {
 }
 
 .next-body {
-  max-width: 560px;
+  max-width: 600px;
   color: var(--text-dim);
   font-size: 12.5px;
   line-height: 1.7;
