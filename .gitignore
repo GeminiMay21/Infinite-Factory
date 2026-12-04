@@ -1,0 +1,39 @@
+# ---------- Rust ----------
+/target/
+**/target/
+*.rs.bk
+*.pdb
+
+# ---------- Node ----------
+node_modules/
+dist/
+dist-ssr/
+.pnpm-store/
+*.local
+npm-debug.log*
+pnpm-debug.log*
+
+# ---------- Tauri ----------
+src-tauri/gen/schemas/
+
+# ---------- 玩家数据（绝不入库） ----------
+*.db
+*.db-wal
+*.db-shm
+*.ifsave
+backups/
+saves/
+logs/
+*.log
+
+# ---------- IDE / OS ----------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 临时 ----------
+*.tmp
+.cache/
