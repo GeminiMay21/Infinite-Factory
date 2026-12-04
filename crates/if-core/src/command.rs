@@ -66,10 +66,11 @@ pub enum EngineCommand {
         wait: bool,
         reply: Option<Sender<Ack>>,
     },
-    /// 建造建筑。
+    /// 建造建筑（可指定区域；`region_id = None` 表示默认区域）。
     BuildBuilding {
         def_id: String,
         count: u32,
+        region_id: Option<String>,
         reply: Option<Sender<Ack>>,
     },
     /// 升级建筑。

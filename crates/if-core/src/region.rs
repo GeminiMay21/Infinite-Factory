@@ -188,17 +188,25 @@ pub fn ensure_starting(state: &mut GameState, config: &RegionConfig) {
     refresh_capacity(state, config);
 }
 
-/// 重算物流容量缓存。
+/// 重算物流容量与区域加成缓存。
 pub fn refresh_capacity(state: &mut GameState, config: &RegionConfig) {
-    let (_, logistics) = config.bonuses(&state.regions.unlocked);
+    state.regions.bonuses.clear();
+    let mut logistics = 0.0;
+    for region in config.regions() {
+        if state.regions.unlocked.contains(&region.id) {
+            logistics += region.logistics;
+            state
+                .regions
+                .bonuses
+                .insert(region.id.clone(), region.production_bonus);
+        }
+    }
     state.regions.capacity = logistics;
 }
 
-/// 把区域产能加成叠加到乘区（在科技/文明之后调用）。
+/// 把区域加成写入缓存（只作用于本区建筑，不再叠加到全局乘区）。
 pub fn apply_bonuses(state: &mut GameState, config: &RegionConfig) {
-    let (production, logistics) = config.bonuses(&state.regions.unlocked);
-    state.modifiers.production += production;
-    state.regions.capacity = logistics;
+    refresh_capacity(state, config);
 }
 
 /// 解锁区域。`current_era` 是当前时代下标。

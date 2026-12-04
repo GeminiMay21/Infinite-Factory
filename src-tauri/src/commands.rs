@@ -84,14 +84,17 @@ pub async fn save_now(state: State<'_, SharedEngine>) -> Result<Ack, String> {
     Ok(state.0.save_now(SaveReason::Manual, false))
 }
 
-/// 建造建筑（`count` 座）。失败时返回带错误码的回执（E_FUNDS / E_MATERIAL / E_CAPACITY）。
+/// 建造建筑（`count` 座，可指定区域）。失败时返回带错误码的回执（E_FUNDS / E_MATERIAL / E_CAPACITY）。
 #[tauri::command]
 pub async fn building_build(
     state: State<'_, SharedEngine>,
     def_id: String,
     count: u32,
+    region_id: Option<String>,
 ) -> Result<Ack, String> {
-    Ok(state.0.build_building(&def_id, count))
+    Ok(state
+        .0
+        .build_building_in(&def_id, count, region_id.as_deref()))
 }
 
 /// 升级建筑。

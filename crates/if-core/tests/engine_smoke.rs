@@ -314,6 +314,40 @@ fn prestige_and_permanent_commands_work() {
 }
 
 #[test]
+fn build_into_locked_region_is_rejected() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let mut state = GameState::starter(config.defs(), 1_000, 1);
+    state.money = Dec::from_u64(100_000);
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    let locked = handle.build_building_in("iron_mine", 1, Some("city"));
+    assert!(!locked.ok);
+    assert_eq!(locked.code, Some("E_LOCKED"));
+
+    let ack = handle.unlock_region("complex");
+    assert!(ack.ok, "{ack:?}");
+    let built = handle.build_building_in("iron_mine", 1, Some("complex"));
+    assert!(built.ok, "{built:?}");
+
+    sleep(Duration::from_millis(80));
+    let snapshot = handle.snapshot();
+    let mine = snapshot
+        .buildings
+        .iter()
+        .find(|building| building.def_id == "iron_mine")
+        .expect("mine");
+    assert!(
+        mine.regions
+            .iter()
+            .any(|region| region.region_id == "complex" && region.count >= 1),
+        "{:?}",
+        mine.regions
+    );
+
+    handle.shutdown();
+}
+
+#[test]
 fn region_unlock_command_works() {
     let config = Arc::new(Config::embedded().expect("config"));
     let mut state = GameState::starter(config.defs(), 1_000, 1);

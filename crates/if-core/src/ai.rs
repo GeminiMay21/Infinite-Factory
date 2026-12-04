@@ -96,16 +96,29 @@ fn decide_growth(
     let cost = production::build_cost(def, owned, state.modifiers.cost_multiplier());
     let action = format!("build:{}", def.id);
     let hash = hash_inputs(state, objective, &action);
-    match production::try_build(state, defs, &def.id, 1) {
+    // 优先把新产能放进加成最高的已解锁区域。
+    let region = state
+        .regions
+        .bonuses
+        .iter()
+        .max_by(|left, right| {
+            left.1
+                .partial_cmp(right.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(region, _)| region.clone())
+        .unwrap_or_else(|| crate::state::DEFAULT_REGION_ID.to_string());
+    match production::try_build_in(state, defs, &def.id, 1, Some(&region)) {
         Ok(_) => Some(AiDecision {
             at_sec: now,
             objective,
             action,
             reason: format!(
-                "资金 {} ≥ 建造成本 {}，且 {} 未达上限",
+                "资金 {} ≥ 建造成本 {}，且 {} 未达上限（区域 {}）",
                 state.money.format(),
                 cost.money.format(),
-                def.name
+                def.name,
+                region
             ),
             inputs_hash: hash,
         }),

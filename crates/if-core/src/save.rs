@@ -41,7 +41,8 @@ use crate::state::GameState;
 /// v6：区域解锁与物流容量（P6）。
 /// v7：文明档案（事件/年报/纪念碑）（P7）。
 /// v8：市场限时订单（P4 剩余）。
-pub const STATE_SCHEMA_VERSION: u32 = 8;
+/// v9：建筑按区域归属（P6 剩余）。
+pub const STATE_SCHEMA_VERSION: u32 = 9;
 
 /// 信封格式版本（外层容器，与游戏状态无关）。
 pub const FORMAT_VERSION: u16 = 1;
@@ -67,6 +68,7 @@ const MIGRATIONS: &[(u32, MigrationFn)] = &[
     (5, migrate_v5_to_v6),
     (6, migrate_v6_to_v7),
     (7, migrate_v7_to_v8),
+    (8, migrate_v8_to_v9),
 ];
 
 /// v1 → v2：补齐资金、库存、建筑字段。
@@ -188,6 +190,32 @@ fn migrate_v7_to_v8(value: &mut serde_json::Value) -> Result<(), String> {
             .or_insert_with(|| serde_json::json!(1));
         map.entry("nextGenerationSec")
             .or_insert_with(|| serde_json::json!(0.0));
+    }
+    Ok(())
+}
+
+/// v8 → v9：建筑补 `regionId`，区域补加成缓存。
+fn migrate_v8_to_v9(value: &mut serde_json::Value) -> Result<(), String> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "存档载荷不是 JSON 对象".to_string())?;
+    if let Some(buildings) = object
+        .get_mut("buildings")
+        .and_then(|buildings| buildings.as_array_mut())
+    {
+        for building in buildings {
+            if let Some(map) = building.as_object_mut() {
+                map.entry("regionId")
+                    .or_insert_with(|| serde_json::json!("factory"));
+            }
+        }
+    }
+    let regions = object
+        .entry("regions")
+        .or_insert_with(|| serde_json::json!({ "unlocked": [], "capacity": 0.0 }));
+    if let Some(map) = regions.as_object_mut() {
+        map.entry("bonuses")
+            .or_insert_with(|| serde_json::json!({}));
     }
     Ok(())
 }
@@ -833,6 +861,9 @@ mod tests {
         fn v7_to_v8_noop(_: &mut serde_json::Value) -> Result<(), String> {
             Ok(())
         }
+        fn v8_to_v9_noop(_: &mut serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
         let old = serde_json::json!({
             "createdAtMs": 1,
             "seed": 7,
@@ -855,6 +886,7 @@ mod tests {
                 (5, v5_to_v6_noop),
                 (6, v6_to_v7_noop),
                 (7, v7_to_v8_noop),
+                (8, v8_to_v9_noop),
             ],
         )
         .expect("migrate");

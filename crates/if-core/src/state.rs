@@ -51,12 +51,22 @@ pub struct BuildingState {
     /// 实例 id（存档内唯一，展示与命令寻址用）。
     pub id: u64,
     pub def_id: String,
+    /// 所属区域 id（旧存档默认归入单厂）。
+    #[serde(default = "default_region")]
+    pub region_id: String,
     #[serde(default = "default_level")]
     pub level: u32,
     #[serde(default = "default_count")]
     pub count: u32,
     #[serde(default = "default_true")]
     pub enabled: bool,
+}
+
+/// 默认区域 id（与 `regions.json` 的第一个区域一致）。
+pub const DEFAULT_REGION_ID: &str = "factory";
+
+fn default_region() -> String {
+    DEFAULT_REGION_ID.to_string()
 }
 
 fn default_level() -> u32 {
@@ -272,6 +282,8 @@ pub struct RegionState {
     pub unlocked: BTreeSet<String>,
     /// 物流容量（单位/游戏秒），由已解锁区域求和。
     pub capacity: f64,
+    /// 区域 id → 产能加成（只作用于本区建筑）。
+    pub bonuses: BTreeMap<String, f64>,
 }
 
 impl Default for RegionState {
@@ -279,6 +291,7 @@ impl Default for RegionState {
         Self {
             unlocked: BTreeSet::new(),
             capacity: 0.0,
+            bonuses: BTreeMap::new(),
         }
     }
 }
@@ -471,12 +484,12 @@ impl GameState {
         state
     }
 
-    /// 追加建筑（同定义合并座数）。返回实例 id。
-    pub fn add_building(&mut self, def_id: &str, count: u32) -> u64 {
+    /// 追加建筑（同定义 + 同区域合并座数）。返回实例 id。
+    pub fn add_building_in(&mut self, def_id: &str, count: u32, region_id: &str) -> u64 {
         if let Some(existing) = self
             .buildings
             .iter_mut()
-            .find(|building| building.def_id == def_id)
+            .find(|building| building.def_id == def_id && building.region_id == region_id)
         {
             existing.count = existing.count.saturating_add(count);
             return existing.id;
@@ -486,11 +499,26 @@ impl GameState {
         self.buildings.push(BuildingState {
             id,
             def_id: def_id.to_string(),
+            region_id: region_id.to_string(),
             level: 1,
             count,
             enabled: true,
         });
         id
+    }
+
+    /// 追加建筑到默认区域（兼容旧调用）。
+    pub fn add_building(&mut self, def_id: &str, count: u32) -> u64 {
+        self.add_building_in(def_id, count, DEFAULT_REGION_ID)
+    }
+
+    /// 同一种定义的建筑总座数（可跨区域）。
+    pub fn building_total(&self, def_id: &str) -> u32 {
+        self.buildings
+            .iter()
+            .filter(|building| building.def_id == def_id)
+            .map(|building| building.count)
+            .sum()
     }
 
     pub fn building(&self, def_id: &str) -> Option<&BuildingState> {

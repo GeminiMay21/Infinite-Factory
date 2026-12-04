@@ -182,11 +182,17 @@ impl EngineHandle {
         })
     }
 
-    /// 建造建筑。
+    /// 建造建筑（默认区域）。
     pub fn build_building(&self, def_id: &str, count: u32) -> Ack {
+        self.build_building_in(def_id, count, None)
+    }
+
+    /// 在指定区域建造建筑（`region_id = None` 表示默认区域）。
+    pub fn build_building_in(&self, def_id: &str, count: u32, region_id: Option<&str>) -> Ack {
         self.request(|reply| EngineCommand::BuildBuilding {
             def_id: def_id.to_string(),
             count,
+            region_id: region_id.map(|region| region.to_string()),
             reply,
         })
     }
@@ -893,11 +899,25 @@ impl Engine {
             EngineCommand::BuildBuilding {
                 def_id,
                 count,
+                region_id,
                 reply,
             } => {
+                if let Some(region) = &region_id {
+                    if !self.state.regions.unlocked.contains(region) {
+                        Self::reply(reply, Ack::rejected_with(self.rev, "E_LOCKED"));
+                        return ControlFlow::Continue;
+                    }
+                }
                 let config = Arc::clone(&self.game_config);
-                let ack = self
-                    .mutate(|state| production::try_build(state, config.defs(), &def_id, count));
+                let ack = self.mutate(|state| {
+                    production::try_build_in(
+                        state,
+                        config.defs(),
+                        &def_id,
+                        count,
+                        region_id.as_deref(),
+                    )
+                });
                 Self::reply(reply, ack);
                 ControlFlow::Continue
             }

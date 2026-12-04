@@ -301,6 +301,14 @@ pub struct ResourceView {
 /// 一行建筑。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RegionCountView {
+    pub region_id: String,
+    pub region_name: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BuildingView {
     pub def_id: String,
     pub name: String,
@@ -308,6 +316,8 @@ pub struct BuildingView {
     pub level: u32,
     pub count: u32,
     pub enabled: bool,
+    /// 各区域的分布（跨区合计 = count）。
+    pub regions: Vec<RegionCountView>,
     /// 当前产能（主产出/游戏秒），已格式化。
     pub output_per_sec: String,
     /// 建造下一座的成本文案。
@@ -635,10 +645,26 @@ impl Snapshot {
             .buildings()
             .iter()
             .map(|def| {
-                let current = state.building(&def.id);
-                let count = current.map(|building| building.count).unwrap_or(0);
+                let current = state
+                    .buildings
+                    .iter()
+                    .find(|building| building.def_id == def.id);
+                let count = state.building_total(&def.id);
                 let level = current.map(|building| building.level).unwrap_or(1);
                 let enabled = current.map(|building| building.enabled).unwrap_or(false);
+                let regions: Vec<RegionCountView> = state
+                    .buildings
+                    .iter()
+                    .filter(|building| building.def_id == def.id)
+                    .map(|building| RegionCountView {
+                        region_id: building.region_id.clone(),
+                        region_name: region_config
+                            .region(&building.region_id)
+                            .map(|region| region.name.clone())
+                            .unwrap_or_else(|| building.region_id.clone()),
+                        count: building.count,
+                    })
+                    .collect();
 
                 let output_per_sec = defs
                     .recipe(&def.recipe)
@@ -659,6 +685,7 @@ impl Snapshot {
                     level,
                     count,
                     enabled,
+                    regions,
                     output_per_sec: output_per_sec.format(),
                     build_cost: format_cost(
                         defs,

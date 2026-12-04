@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import { hideWindow, quitApp } from "../api/ipc";
 import { useEngineStore } from "../stores/engine";
@@ -7,6 +7,11 @@ import { useEngineStore } from "../stores/engine";
 const engine = useEngineStore();
 
 const SPEEDS = [1, 2, 5, 10];
+const buildRegion = ref("factory");
+
+const unlockedRegions = computed(() =>
+  (engine.snapshot?.regions.regions ?? []).filter((region) => region.unlocked),
+);
 
 const snapshot = computed(() => engine.snapshot);
 const save = computed(() => snapshot.value?.save ?? null);
@@ -242,6 +247,15 @@ async function onQuit(): Promise<void> {
         </article>
       </div>
 
+      <div class="build-region">
+        <span class="muted">建造区域</span>
+        <select v-model="buildRegion">
+          <option v-for="region in unlockedRegions" :key="region.id" :value="region.id">
+            {{ region.name }}
+          </option>
+        </select>
+      </div>
+
       <ul class="building-list">
         <li v-for="item in snapshot?.buildings ?? []" :key="item.defId" class="building">
           <div class="building-main">
@@ -249,11 +263,18 @@ async function onQuit(): Promise<void> {
             <span class="building-meta mono">
               Lv.{{ item.level }} · ×{{ item.count }} · {{ item.outputPerSec }}/秒
             </span>
+            <span v-if="item.regions.length" class="building-regions mono">
+              {{ item.regions.map((region) => `${region.regionName}×${region.count}`).join(" · ") }}
+            </span>
           </div>
           <span class="building-cost">建造：{{ item.buildCost }}</span>
           <span class="building-cost">升级：{{ item.upgradeCost }}</span>
           <div class="building-actions">
-            <button class="btn btn--small" type="button" @click="engine.buildBuilding(item.defId, 1)">
+            <button
+              class="btn btn--small"
+              type="button"
+              @click="engine.buildBuilding(item.defId, 1, buildRegion)"
+            >
               建造
             </button>
             <button
@@ -590,6 +611,32 @@ async function onQuit(): Promise<void> {
 }
 
 .building-meta {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.building-regions {
+  color: var(--accent);
+  font-size: 10.5px;
+}
+
+.build-region {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.build-region select {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.muted {
   color: var(--text-faint);
   font-size: 11px;
 }

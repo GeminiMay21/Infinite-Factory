@@ -148,6 +148,17 @@ pub fn try_build(
     def_id: &str,
     count: u32,
 ) -> Result<u64, ProductionError> {
+    try_build_in(state, defs, def_id, count, None)
+}
+
+/// 在指定区域建造（`region_id = None` 表示默认区域）。
+pub fn try_build_in(
+    state: &mut GameState,
+    defs: &GameDefs,
+    def_id: &str,
+    count: u32,
+    region_id: Option<&str>,
+) -> Result<u64, ProductionError> {
     let def = defs
         .building(def_id)
         .ok_or_else(|| ProductionError::new("E_INVALID", format!("未知建筑：{def_id}")))?;
@@ -155,7 +166,7 @@ pub fn try_build(
         return Err(ProductionError::new("E_INVALID", "建造数量必须大于 0"));
     }
 
-    let existing = state.building(def_id).map(|b| b.count).unwrap_or(0);
+    let existing = state.building_total(def_id);
     if existing.saturating_add(count) > def.max_count {
         return Err(ProductionError::new(
             "E_CAPACITY",
@@ -176,7 +187,10 @@ pub fn try_build(
     }
 
     charge(state, &total)?;
-    Ok(state.add_building(def_id, count))
+    let region = region_id
+        .map(|region| region.to_string())
+        .unwrap_or_else(|| crate::state::DEFAULT_REGION_ID.to_string());
+    Ok(state.add_building_in(def_id, count, &region))
 }
 
 /// 升级建筑（同一座建筑的所有副本共享等级）。
@@ -188,33 +202,43 @@ pub fn try_upgrade(
     let def = defs
         .building(def_id)
         .ok_or_else(|| ProductionError::new("E_INVALID", format!("未知建筑：{def_id}")))?;
-    let building = state
+    let level = state
         .building(def_id)
-        .ok_or_else(|| ProductionError::new("E_INVALID", format!("尚未建造：{def_id}")))?;
-    if building.level >= def.max_level {
+        .ok_or_else(|| ProductionError::new("E_INVALID", format!("尚未建造：{def_id}")))?
+        .level;
+    if level >= def.max_level {
         return Err(ProductionError::new(
             "E_CAPACITY",
             format!("{} 已达等级上限 {}", def.name, def.max_level),
         ));
     }
 
-    let cost = upgrade_cost(def, building.level, state.modifiers.cost_multiplier());
+    let cost = upgrade_cost(def, level, state.modifiers.cost_multiplier());
     charge(state, &cost)?;
 
-    let building = state.building_mut(def_id).expect("刚刚确认过建筑存在");
-    building.level += 1;
-    Ok(building.level)
+    let next_level = level + 1;
+    for building in state
+        .buildings
+        .iter_mut()
+        .filter(|building| building.def_id == def_id)
+    {
+        building.level = next_level;
+    }
+    Ok(next_level)
 }
 
-/// 启用/停用建筑。返回是否生效。
+/// 启用/停用建筑（同定义的所有区域实例一起切换）。返回是否生效。
 pub fn try_toggle(state: &mut GameState, def_id: &str, enabled: bool) -> bool {
-    match state.building_mut(def_id) {
-        Some(building) => {
-            building.enabled = enabled;
-            true
-        }
-        None => false,
+    let mut found = false;
+    for building in state
+        .buildings
+        .iter_mut()
+        .filter(|building| building.def_id == def_id)
+    {
+        building.enabled = enabled;
+        found = true;
     }
+    found
 }
 
 fn add_cost(costs: &mut Vec<(String, Dec)>, res: &str, amount: Dec) {
@@ -272,10 +296,19 @@ pub fn capacity_rate(state: &GameState, defs: &GameDefs, recipe: &RecipeDef) -> 
         if def.recipe != recipe.id {
             continue;
         }
-        total += f64::from(building.count) * level_factor(building.level) / recipe.cycle_sec;
+        // 区域加成只作用于本区建筑（区域是"在哪里生产"，不是全局科技）。
+        let region_bonus = state
+            .regions
+            .bonuses
+            .get(&building.region_id)
+            .copied()
+            .unwrap_or(0.0)
+            .max(-0.95);
+        total += f64::from(building.count) * level_factor(building.level) * (1.0 + region_bonus)
+            / recipe.cycle_sec;
     }
 
-    // 科技乘区：生产全局加成；发电配方再吃能源加成。
+    // 科技/文明乘区是全局的；发电配方再吃能源加成。
     let mut multiplier = state.modifiers.production_multiplier();
     if recipe.outputs.iter().any(|output| output.res == "power") {
         multiplier *= state.modifiers.energy_multiplier();
@@ -859,6 +892,56 @@ mod tests {
     }
 
     #[test]
+    fn region_bonus_applies_only_to_its_buildings() {
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        state.regions.bonuses.insert("factory".to_string(), 0.0);
+        state.regions.bonuses.insert("complex".to_string(), 0.2);
+        let recipe = defs.recipe("mine_iron").expect("recipe");
+        let base = capacity_rate(&state, defs, recipe);
+
+        let mine = state
+            .buildings
+            .iter_mut()
+            .find(|building| building.def_id == "iron_mine")
+            .expect("starter mine");
+        mine.region_id = "complex".to_string();
+
+        let boosted = capacity_rate(&state, defs, recipe);
+        assert!(
+            (boosted / base - 1.2).abs() < 1e-9,
+            "{base} -> {boosted}，区域加成应只作用于本区建筑"
+        );
+    }
+
+    #[test]
+    fn build_in_assigns_and_merges_per_region() {
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        state.money = Dec::from_u64(50_000);
+
+        let complex_id =
+            try_build_in(&mut state, defs, "iron_mine", 1, Some("complex")).expect("complex");
+        let factory_id =
+            try_build_in(&mut state, defs, "iron_mine", 1, Some("factory")).expect("factory");
+        assert_ne!(complex_id, factory_id);
+        assert_eq!(state.building_total("iron_mine"), 3);
+
+        let complex = state
+            .buildings
+            .iter()
+            .find(|building| building.id == complex_id)
+            .expect("complex");
+        assert_eq!(complex.region_id, "complex");
+        assert_eq!(complex.count, 1);
+
+        let complex_id_again =
+            try_build_in(&mut state, defs, "iron_mine", 1, Some("complex")).expect("merge");
+        assert_eq!(complex_id, complex_id_again, "同区域应合并座数");
+        assert_eq!(state.building_total("iron_mine"), 4);
+    }
+
+    #[test]
     fn net_rates_are_signed() {
         let (state, config) = starter_state();
         let defs = config.defs();
@@ -1004,6 +1087,7 @@ mod tests {
                 state.buildings.push(BuildingState {
                     id,
                     def_id: def_id.to_string(),
+                    region_id: "factory".to_string(),
                     level: 1 + (round % 5),
                     count: 1,
                     enabled: true,

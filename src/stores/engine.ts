@@ -187,8 +187,12 @@ export const useEngineStore = defineStore("engine", () => {
     await poll();
   }
 
-  async function buildBuilding(defId: string, count = 1): Promise<void> {
-    await runAction(invokeBuild(defId, count));
+  async function buildBuilding(
+    defId: string,
+    count = 1,
+    regionId?: string,
+  ): Promise<void> {
+    await runAction(invokeBuild(defId, count, regionId));
   }
 
   async function upgradeBuilding(defId: string): Promise<void> {

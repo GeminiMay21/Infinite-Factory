@@ -39,6 +39,12 @@ export interface ResourceView {
 }
 
 /** 一行建筑（`if_core::snapshot::BuildingView`）。 */
+export interface RegionCountView {
+  regionId: string;
+  regionName: string;
+  count: number;
+}
+
 export interface BuildingView {
   defId: string;
   name: string;
@@ -46,6 +52,7 @@ export interface BuildingView {
   level: number;
   count: number;
   enabled: boolean;
+  regions: RegionCountView[];
   outputPerSec: string;
   buildCost: string;
   upgradeCost: string;
@@ -392,9 +399,9 @@ export const setSpeed = (speed: number) => invoke<Ack>("engine_speed", { speed }
 /** 手动存档：投递后立即返回，落盘结果通过快照的 `save` 状态体现。 */
 export const saveNow = () => invoke<Ack>("save_now");
 
-/** 建造建筑。 */
-export const buildBuilding = (defId: string, count: number) =>
-  invoke<Ack>("building_build", { defId, count });
+/** 建造建筑；`regionId` 省略时进入默认区域。 */
+export const buildBuilding = (defId: string, count: number, regionId?: string) =>
+  invoke<Ack>("building_build", { defId, count, regionId: regionId ?? null });
 
 /** 升级建筑。 */
 export const upgradeBuilding = (defId: string) => invoke<Ack>("building_upgrade", { defId });
