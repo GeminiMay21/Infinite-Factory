@@ -117,6 +117,16 @@ export interface MarketRowView {
   sold: string;
 }
 
+export interface OrderView {
+  id: number;
+  res: string;
+  name: string;
+  amount: string;
+  unitPrice: string;
+  total: string;
+  expiresInSec: number;
+}
+
 export interface RuleView {
   id: string;
   resource: string;
@@ -315,6 +325,7 @@ export interface Snapshot {
   chain: ChainGraph;
   research: ResearchView;
   market: MarketRowView[];
+  orders: OrderView[];
   automation: AutomationView;
   civilization: CivilizationView;
   ai: AiView;
@@ -395,6 +406,10 @@ export const toggleBuilding = (defId: string, enabled: boolean) =>
 /** 卖出资源；不传 `amount` 表示全部库存。 */
 export const sellResource = (res: string, amount?: string) =>
   invoke<Ack>("market_sell", { res, amount: amount ?? null });
+
+/** 接受市场订单。 */
+export const marketOrderAccept = (orderId: number) =>
+  invoke<Ack>("market_order_accept", { orderId });
 
 /** 科技研究入队。 */
 export const researchEnqueue = (techId: string) =>

@@ -217,6 +217,11 @@ impl EngineHandle {
         })
     }
 
+    /// 接受市场订单。
+    pub fn accept_market_order(&self, order_id: u64) -> Ack {
+        self.request(|reply| EngineCommand::MarketOrderAccept { order_id, reply })
+    }
+
     /// 研究入队。
     pub fn research_enqueue(&self, tech_id: &str) -> Ack {
         self.request(|reply| EngineCommand::ResearchEnqueue {
@@ -542,6 +547,9 @@ impl Engine {
                 let step = production::advance(&mut self.state, self.game_config.defs(), game_dt);
                 archive::accumulate(&mut self.state, &step);
 
+                // 市场订单：清理过期 + 按间隔生成。
+                market::refresh_orders(&mut self.state, self.game_config.defs());
+
                 let completed =
                     technology::advance(&mut self.state, self.game_config.techs(), game_dt);
                 for tech_id in completed {
@@ -662,6 +670,19 @@ impl Engine {
                 let config = Arc::clone(&self.game_config);
                 let ack = self.mutate(|state| {
                     market::sell(state, config.defs(), &res, amount).map_err(|error| {
+                        production::ProductionError {
+                            code: error.code,
+                            message: error.message,
+                        }
+                    })
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::MarketOrderAccept { order_id, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    market::accept_order(state, config.defs(), order_id).map_err(|error| {
                         production::ProductionError {
                             code: error.code,
                             message: error.message,

@@ -32,11 +32,47 @@ type ViewKey =
   | "settings";
 const view = ref<ViewKey>("dashboard");
 
+const VIEW_ORDER: ViewKey[] = [
+  "dashboard",
+  "production",
+  "research",
+  "market",
+  "automation",
+  "civilization",
+  "expansion",
+  "ai",
+  "archive",
+  "settings",
+];
+
+const welcomeOpen = ref(localStorage.getItem("if-welcome-seen") !== "1");
+
+function dismissWelcome(): void {
+  welcomeOpen.value = false;
+  localStorage.setItem("if-welcome-seen", "1");
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT")
+  ) {
+    return;
+  }
+  const index = event.key === "0" ? 10 : Number(event.key);
+  if (!Number.isInteger(index) || index < 1 || index > VIEW_ORDER.length) return;
+  view.value = VIEW_ORDER[index - 1];
+}
+
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | null = null;
 
 onMounted(() => {
   engine.start();
+  window.addEventListener("keydown", onKeydown);
   clock = setInterval(() => {
     now.value = Date.now();
   }, 1000);
@@ -44,6 +80,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   engine.stop();
+  window.removeEventListener("keydown", onKeydown);
   if (clock !== null) {
     clearInterval(clock);
   }
@@ -247,6 +284,14 @@ const statusClass = computed(() => ({
       </header>
 
       <main class="content">
+        <section v-if="welcomeOpen" class="card welcome">
+          <h2>欢迎来到无限工厂</h2>
+          <p>
+            关闭窗口不会退出：生产会继续在系统托盘里运行。用左侧导航或数字键
+            <span class="mono">1–9 / 0</span> 切换页面。
+          </p>
+          <button class="btn btn--primary" type="button" @click="dismissWelcome">开始</button>
+        </section>
         <Dashboard v-if="view === 'dashboard'" />
         <Production v-else-if="view === 'production'" />
         <Research v-else-if="view === 'research'" />
@@ -267,6 +312,31 @@ const statusClass = computed(() => ({
   display: grid;
   grid-template-columns: 208px 1fr;
   height: 100%;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 20px 22px;
+  border-color: rgba(47, 123, 255, 0.35);
+  background: linear-gradient(135deg, var(--accent-weak), transparent 70%);
+}
+
+.welcome h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.welcome p {
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.welcome .btn {
+  align-self: flex-start;
 }
 
 .rail {

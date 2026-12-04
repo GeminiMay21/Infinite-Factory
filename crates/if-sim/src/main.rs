@@ -24,6 +24,8 @@ struct Options {
     days: u32,
     dt: f64,
     seed: u64,
+    /// 若指定，则模拟到该年（含）为止，而不是固定天数。
+    years: Option<u32>,
 }
 
 impl Default for Options {
@@ -32,6 +34,7 @@ impl Default for Options {
             days: 30,
             dt: 60.0,
             seed: 2026,
+            years: None,
         }
     }
 }
@@ -122,8 +125,19 @@ fn parse_args() -> Result<Options, String> {
                     .parse()
                     .map_err(|_| "--seed 必须是整数")?;
             }
+            "--years" => {
+                options.years = Some(
+                    args.next()
+                        .ok_or("--years 缺少数值")?
+                        .parse()
+                        .map_err(|_| "--years 必须是正整数")?,
+                );
+                if options.years == Some(0) {
+                    return Err("--years 必须大于 0".to_string());
+                }
+            }
             "--help" | "-h" => {
-                println!("用法：if-sim [--days N] [--dt SECONDS] [--seed N]");
+                println!("用法：if-sim [--days N | --years N] [--dt SECONDS] [--seed N]");
                 std::process::exit(0);
             }
             other => return Err(format!("未知参数：{other}")),
@@ -147,12 +161,29 @@ fn simulate(config: &Config, options: &Options) -> SimResult {
     let steps = (total_seconds / options.dt).ceil() as u64;
     let mut last_year = calendar.year_at(state.game_seconds);
     let mut checks: Vec<(String, bool)> = Vec::new();
+    let mut executed: u64 = 0;
 
-    for _ in 0..steps {
-        let dt = options.dt.min(total_seconds - state.game_seconds).max(0.0);
+    loop {
+        if let Some(years) = options.years {
+            if calendar.year_at(state.game_seconds) > years {
+                break;
+            }
+            if executed > 1_000_000 {
+                break;
+            }
+        } else if executed >= steps {
+            break;
+        }
+
+        let dt = if options.years.is_some() {
+            options.dt
+        } else {
+            options.dt.min(total_seconds - state.game_seconds).max(0.0)
+        };
         if dt <= 0.0 {
             break;
         }
+        executed += 1;
 
         state.advance(dt);
         let step = production::advance(&mut state, defs, dt);
@@ -305,8 +336,14 @@ fn scripted_region(state: &mut GameState, config: &Config, calendar: &Calendar) 
 fn print_report(options: &Options, result: &SimResult) {
     println!("== Infinite Factory 平衡模拟 ==");
     println!(
-        "参数：{} 天 · dt={} 游戏秒 · 种子 {} · 上限 {:.0}s",
-        options.days, options.dt, options.seed, DEFAULT_OFFLINE_CAP_SECONDS
+        "参数：{} · dt={} 游戏秒 · 种子 {} · 上限 {:.0}s",
+        match options.years {
+            Some(years) => format!("{years} 年"),
+            None => format!("{} 天", options.days),
+        },
+        options.dt,
+        options.seed,
+        DEFAULT_OFFLINE_CAP_SECONDS
     );
     println!(
         "结果：第 {} 年 · 资金 {:.0} · 累计营收 {:.0}",
@@ -351,6 +388,7 @@ mod tests {
             days: 2,
             dt: 120.0,
             seed: 7,
+            years: None,
         };
         let result = simulate(&config, &options);
         for (name, ok) in &result.checks {
@@ -359,5 +397,21 @@ mod tests {
         assert!(result.reports >= 2, "年报数量：{}", result.reports);
         assert!(result.lifetime_revenue > 0.0);
         assert!(result.researched > 0);
+    }
+
+    #[test]
+    fn thousand_year_archive_is_complete() {
+        let config = Config::embedded().expect("config");
+        let options = Options {
+            days: 0,
+            dt: 600.0,
+            seed: 11,
+            years: Some(1001),
+        };
+        let result = simulate(&config, &options);
+        assert!(result.reports >= 1000, "年报数量：{}", result.reports);
+        for (name, ok) in &result.checks {
+            assert!(*ok, "检查失败：{name}");
+        }
     }
 }

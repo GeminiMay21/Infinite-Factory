@@ -123,6 +123,15 @@ pub async fn market_sell(
     Ok(state.0.sell_resource(&res, amount))
 }
 
+/// 接受市场订单。
+#[tauri::command]
+pub async fn market_order_accept(
+    state: State<'_, SharedEngine>,
+    order_id: u64,
+) -> Result<Ack, String> {
+    Ok(state.0.accept_market_order(order_id))
+}
+
 /// 科技研究入队。
 #[tauri::command]
 pub async fn research_enqueue(

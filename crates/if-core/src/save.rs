@@ -40,7 +40,8 @@ use crate::state::GameState;
 /// v5：工业 AI 状态与审计日志（P6）。
 /// v6：区域解锁与物流容量（P6）。
 /// v7：文明档案（事件/年报/纪念碑）（P7）。
-pub const STATE_SCHEMA_VERSION: u32 = 7;
+/// v8：市场限时订单（P4 剩余）。
+pub const STATE_SCHEMA_VERSION: u32 = 8;
 
 /// 信封格式版本（外层容器，与游戏状态无关）。
 pub const FORMAT_VERSION: u16 = 1;
@@ -65,6 +66,7 @@ const MIGRATIONS: &[(u32, MigrationFn)] = &[
     (4, migrate_v4_to_v5),
     (5, migrate_v5_to_v6),
     (6, migrate_v6_to_v7),
+    (7, migrate_v7_to_v8),
 ];
 
 /// v1 → v2：补齐资金、库存、建筑字段。
@@ -169,6 +171,24 @@ fn migrate_v6_to_v7(value: &mut serde_json::Value) -> Result<(), String> {
             "yearRevenueStart": "0"
         })
     });
+    Ok(())
+}
+
+/// v7 → v8：补齐市场订单字段。
+fn migrate_v7_to_v8(value: &mut serde_json::Value) -> Result<(), String> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "存档载荷不是 JSON 对象".to_string())?;
+    let market = object
+        .entry("market")
+        .or_insert_with(|| serde_json::json!({ "sold": {} }));
+    if let Some(map) = market.as_object_mut() {
+        map.entry("orders").or_insert_with(|| serde_json::json!([]));
+        map.entry("nextOrderId")
+            .or_insert_with(|| serde_json::json!(1));
+        map.entry("nextGenerationSec")
+            .or_insert_with(|| serde_json::json!(0.0));
+    }
     Ok(())
 }
 
@@ -810,6 +830,9 @@ mod tests {
         fn v6_to_v7_noop(_: &mut serde_json::Value) -> Result<(), String> {
             Ok(())
         }
+        fn v7_to_v8_noop(_: &mut serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
         let old = serde_json::json!({
             "createdAtMs": 1,
             "seed": 7,
@@ -831,6 +854,7 @@ mod tests {
                 (4, v4_to_v5_noop),
                 (5, v5_to_v6_noop),
                 (6, v6_to_v7_noop),
+                (7, v7_to_v8_noop),
             ],
         )
         .expect("migrate");

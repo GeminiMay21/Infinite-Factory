@@ -81,11 +81,36 @@ pub struct ResearchState {
     pub progress_sec: f64,
 }
 
-/// 市场状态：每种资源累计卖出量（用于价格衰减）。
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// 市场订单：限时、溢价收购指定资源。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketOrder {
+    pub id: u64,
+    pub res: String,
+    pub amount: Dec,
+    pub unit_price: Dec,
+    pub expires_at_sec: f64,
+}
+
+/// 市场状态：每种资源累计卖出量（用于价格衰减）+ 限时订单。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MarketState {
     pub sold: BTreeMap<String, Dec>,
+    pub orders: Vec<MarketOrder>,
+    pub next_order_id: u64,
+    pub next_generation_sec: f64,
+}
+
+impl Default for MarketState {
+    fn default() -> Self {
+        Self {
+            sold: BTreeMap::new(),
+            orders: Vec::new(),
+            next_order_id: 1,
+            next_generation_sec: 0.0,
+        }
+    }
 }
 
 fn default_cooldown() -> f64 {
@@ -578,6 +603,32 @@ impl GameState {
                 changed = true;
             }
         }
+        let before_orders = self.market.orders.len();
+        self.market.orders.retain(|order| {
+            order.amount > Dec::ZERO
+                && order.unit_price > Dec::ZERO
+                && order.expires_at_sec.is_finite()
+                && order.expires_at_sec > 0.0
+                && !order.res.trim().is_empty()
+        });
+        if self.market.orders.len() != before_orders {
+            changed = true;
+        }
+        let max_order = self
+            .market
+            .orders
+            .iter()
+            .map(|order| order.id)
+            .max()
+            .unwrap_or(0);
+        if self.market.next_order_id <= max_order {
+            self.market.next_order_id = max_order + 1;
+            changed = true;
+        }
+        if self.market.next_generation_sec < 0.0 || !self.market.next_generation_sec.is_finite() {
+            self.market.next_generation_sec = 0.0;
+            changed = true;
+        }
         for rule in &mut self.automation.rules {
             if rule.threshold < Dec::ZERO {
                 rule.threshold = Dec::ZERO;
@@ -693,6 +744,24 @@ impl GameState {
             if !sold.mantissa().is_finite() || *sold < Dec::ZERO {
                 return Err("累计卖出量非法");
             }
+        }
+        let mut order_ids = std::collections::BTreeSet::new();
+        for order in &self.market.orders {
+            if order.id == 0 || !order_ids.insert(order.id) {
+                return Err("市场订单 id 重复或为 0");
+            }
+            if order.res.trim().is_empty()
+                || order.amount <= Dec::ZERO
+                || order.unit_price <= Dec::ZERO
+            {
+                return Err("市场订单内容非法");
+            }
+            if !order.expires_at_sec.is_finite() || order.expires_at_sec <= 0.0 {
+                return Err("市场订单过期时间非法");
+            }
+        }
+        if self.market.next_order_id == 0 {
+            return Err("市场订单序号非法");
         }
         for rule in &self.automation.rules {
             if rule.id.trim().is_empty() || rule.resource.trim().is_empty() {

@@ -12,6 +12,7 @@ import {
   fetchBootReport,
   fetchSnapshot,
   fetchStatus,
+  marketOrderAccept as invokeMarketOrderAccept,
   permanentBuy as invokePermanentBuy,
   prestigeExecute as invokePrestigeExecute,
   prestigePreview as invokePrestigePreview,
@@ -202,6 +203,10 @@ export const useEngineStore = defineStore("engine", () => {
     await runAction(invokeSell(res, amount));
   }
 
+  async function acceptOrder(orderId: number): Promise<void> {
+    await runAction(invokeMarketOrderAccept(orderId));
+  }
+
   async function enqueueResearch(techId: string): Promise<void> {
     await runAction(invokeResearchEnqueue(techId));
   }
@@ -293,6 +298,7 @@ export const useEngineStore = defineStore("engine", () => {
     upgradeBuilding,
     toggleBuilding,
     sellResource,
+    acceptOrder,
     enqueueResearch,
     cancelResearch,
     saveRule,

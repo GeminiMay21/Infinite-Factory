@@ -5,9 +5,14 @@ import { useEngineStore } from "../stores/engine";
 
 const engine = useEngineStore();
 const rows = computed(() => engine.snapshot?.market ?? []);
+const orders = computed(() => engine.snapshot?.orders ?? []);
 
 async function sellAll(res: string): Promise<void> {
   await engine.sellResource(res);
+}
+
+async function accept(id: number): Promise<void> {
+  await engine.acceptOrder(id);
 }
 </script>
 
@@ -48,6 +53,31 @@ async function sellAll(res: string): Promise<void> {
       <p class="note">
         市场价格随累计卖出量衰减；转生（P5）会重置累计量。想无人值守地卖货，去「自动化」页配置规则。
       </p>
+    </section>
+
+    <section class="card panel">
+      <header class="panel-head">
+        <h2>限时订单</h2>
+        <span class="panel-tag">溢价收购 · 过期作废</span>
+      </header>
+
+      <ul class="orders">
+        <li v-for="order in orders" :key="order.id" class="order">
+          <div class="order-main">
+            <strong>{{ order.name }} × {{ order.amount }}</strong>
+            <span class="mono muted">
+              单价 {{ order.unitPrice }} · 总价 {{ order.total }}
+            </span>
+          </div>
+          <span class="mono countdown">{{ Math.ceil(order.expiresInSec) }}s</span>
+          <button class="btn btn--primary btn--small" type="button" @click="accept(order.id)">
+            接单
+          </button>
+        </li>
+        <li v-if="!orders.length" class="empty">
+          暂无订单。每 2 游戏分钟生成一单，最多同时 3 单。
+        </li>
+      </ul>
     </section>
   </div>
 </template>
@@ -128,5 +158,49 @@ async function sellAll(res: string): Promise<void> {
   color: var(--text-faint);
   font-size: 11.5px;
   line-height: 1.7;
+}
+
+.orders {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.order + .order {
+  border-top: 1px solid var(--border);
+}
+
+.order-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
+.muted {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.countdown {
+  color: var(--amber);
+  font-size: 12px;
+}
+
+.empty {
+  color: var(--text-faint);
+  font-size: 12px;
+  padding: 10px;
 }
 </style>

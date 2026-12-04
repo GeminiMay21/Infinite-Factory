@@ -89,6 +89,11 @@ pub enum EngineCommand {
         amount: Option<crate::num::Dec>,
         reply: Option<Sender<Ack>>,
     },
+    /// 接受市场订单。
+    MarketOrderAccept {
+        order_id: u64,
+        reply: Option<Sender<Ack>>,
+    },
     /// 研究入队。
     ResearchEnqueue {
         tech_id: String,

@@ -112,6 +112,7 @@ pub fn run() {
             commands::building_upgrade,
             commands::building_toggle,
             commands::market_sell,
+            commands::market_order_accept,
             commands::research_enqueue,
             commands::research_cancel,
             commands::automation_upsert,

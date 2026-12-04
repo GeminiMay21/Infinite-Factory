@@ -180,6 +180,18 @@ pub struct MarketRowView {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OrderView {
+    pub id: u64,
+    pub res: String,
+    pub name: String,
+    pub amount: String,
+    pub unit_price: String,
+    pub total: String,
+    pub expires_in_sec: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleView {
     pub id: String,
     pub resource: String,
@@ -345,6 +357,8 @@ pub struct Snapshot {
     pub research: ResearchView,
     /// 市场单价与累计卖出。
     pub market: Vec<MarketRowView>,
+    /// 当前限时订单。
+    pub orders: Vec<OrderView>,
     /// 自动化规则与最近动作。
     pub automation: AutomationView,
     /// 文明等级、转生与永久成长。
@@ -416,6 +430,7 @@ impl Snapshot {
                 available: Vec::new(),
             },
             market: Vec::new(),
+            orders: Vec::new(),
             automation: AutomationView {
                 enabled: false,
                 rules: Vec::new(),
@@ -540,6 +555,24 @@ impl Snapshot {
                     .copied()
                     .unwrap_or(Dec::ZERO)
                     .format(),
+            })
+            .collect();
+
+        let orders = state
+            .market
+            .orders
+            .iter()
+            .map(|order| OrderView {
+                id: order.id,
+                res: order.res.clone(),
+                name: defs
+                    .resource(&order.res)
+                    .map(|def| def.name.clone())
+                    .unwrap_or_else(|| order.res.clone()),
+                amount: order.amount.format(),
+                unit_price: order.unit_price.format(),
+                total: (order.unit_price * order.amount).format(),
+                expires_in_sec: (order.expires_at_sec - state.game_seconds).max(0.0),
             })
             .collect();
 
@@ -779,6 +812,7 @@ impl Snapshot {
             chain,
             research,
             market: market_rows,
+            orders,
             automation,
             civilization,
             ai,
