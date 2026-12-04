@@ -235,6 +235,53 @@ export interface RegionsView {
   regions: RegionView[];
 }
 
+export interface ProducedView {
+  res: string;
+  name: string;
+  amount: string;
+}
+
+export interface AnnualReportView {
+  year: number;
+  era: number;
+  money: string;
+  revenue: string;
+  prestiges: number;
+  produced: ProducedView[];
+}
+
+export interface ArchiveEventView {
+  atSec: number;
+  year: number;
+  kind: string;
+  message: string;
+}
+
+export interface MonumentView {
+  id: string;
+  year: number;
+  name: string;
+  description: string;
+}
+
+export interface ArchiveView {
+  totalReports: number;
+  totalEvents: number;
+  recentReports: AnnualReportView[];
+  recentEvents: ArchiveEventView[];
+  monuments: MonumentView[];
+}
+
+/** 原始年度报告（`archive_page` 命令返回值，`produced` 为资源 id → 数量）。 */
+export interface AnnualReportRaw {
+  year: number;
+  era: number;
+  money: string;
+  revenue: string;
+  produced: Record<string, string>;
+  prestiges: number;
+}
+
 /** 自动化规则输入（与 Rust `AutomationRule` 对应）。 */
 export interface AutomationRuleInput {
   id: string;
@@ -272,6 +319,7 @@ export interface Snapshot {
   civilization: CivilizationView;
   ai: AiView;
   regions: RegionsView;
+  archive: ArchiveView;
   uptimeSec: number;
   tickIntervalMs: number;
   engineThread: string;
@@ -388,6 +436,10 @@ export const aiObjective = (objective: AiObjective) =>
 
 /** 解锁区域。 */
 export const regionUnlock = (id: string) => invoke<Ack>("region_unlock", { id });
+
+/** 分页读取年度报告。 */
+export const archivePage = (offset: number, limit: number) =>
+  invoke<AnnualReportRaw[]>("archive_page", { offset, limit });
 
 export const hideWindow = () => invoke<void>("window_hide");
 

@@ -4,6 +4,7 @@ import { ref, shallowRef } from "vue";
 import {
   aiObjective as invokeAiObjective,
   aiToggle as invokeAiToggle,
+  archivePage as invokeArchivePage,
   automationDelete as invokeAutomationDelete,
   automationToggle as invokeAutomationToggle,
   automationUpsert as invokeAutomationUpsert,
@@ -25,6 +26,7 @@ import {
   upgradeBuilding as invokeUpgrade,
   type Ack,
   type AiObjective,
+  type AnnualReportRaw,
   type AutomationRuleInput,
   type BootReport,
   type EngineStatus,
@@ -247,6 +249,15 @@ export const useEngineStore = defineStore("engine", () => {
     await runAction(invokeRegionUnlock(id));
   }
 
+  async function archivePage(offset: number, limit: number): Promise<AnnualReportRaw[]> {
+    try {
+      return await invokeArchivePage(offset, limit);
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+      return [];
+    }
+  }
+
   return {
     snapshot,
     status,
@@ -278,5 +289,6 @@ export const useEngineStore = defineStore("engine", () => {
     setAiEnabled,
     setAiObjective,
     unlockRegion,
+    archivePage,
   };
 });

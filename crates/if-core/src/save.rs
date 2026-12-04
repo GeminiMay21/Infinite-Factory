@@ -39,7 +39,8 @@ use crate::state::GameState;
 /// v4：文明等级、转生货币、永久科技、遗产与转生历史（P5）。
 /// v5：工业 AI 状态与审计日志（P6）。
 /// v6：区域解锁与物流容量（P6）。
-pub const STATE_SCHEMA_VERSION: u32 = 6;
+/// v7：文明档案（事件/年报/纪念碑）（P7）。
+pub const STATE_SCHEMA_VERSION: u32 = 7;
 
 /// 信封格式版本（外层容器，与游戏状态无关）。
 pub const FORMAT_VERSION: u16 = 1;
@@ -63,6 +64,7 @@ const MIGRATIONS: &[(u32, MigrationFn)] = &[
     (3, migrate_v3_to_v4),
     (4, migrate_v4_to_v5),
     (5, migrate_v5_to_v6),
+    (6, migrate_v6_to_v7),
 ];
 
 /// v1 → v2：补齐资金、库存、建筑字段。
@@ -147,6 +149,24 @@ fn migrate_v5_to_v6(value: &mut serde_json::Value) -> Result<(), String> {
         serde_json::json!({
             "unlocked": [],
             "capacity": 0.0
+        })
+    });
+    Ok(())
+}
+
+/// v6 → v7：补齐文明档案。
+fn migrate_v6_to_v7(value: &mut serde_json::Value) -> Result<(), String> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "存档载荷不是 JSON 对象".to_string())?;
+    object.entry("archive").or_insert_with(|| {
+        serde_json::json!({
+            "events": [],
+            "reports": [],
+            "monuments": [],
+            "lastReportYear": 1,
+            "yearProduced": {},
+            "yearRevenueStart": "0"
         })
     });
     Ok(())
@@ -722,6 +742,9 @@ mod tests {
         fn v5_to_v6_noop(_: &mut serde_json::Value) -> Result<(), String> {
             Ok(())
         }
+        fn v6_to_v7_noop(_: &mut serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
         let old = serde_json::json!({
             "createdAtMs": 1,
             "seed": 7,
@@ -742,6 +765,7 @@ mod tests {
                 (3, v3_to_v4_noop),
                 (4, v4_to_v5_noop),
                 (5, v5_to_v6_noop),
+                (6, v6_to_v7_noop),
             ],
         )
         .expect("migrate");

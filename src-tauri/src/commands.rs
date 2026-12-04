@@ -214,6 +214,16 @@ pub async fn region_unlock(state: State<'_, SharedEngine>, id: String) -> Result
     Ok(state.0.unlock_region(&id))
 }
 
+/// 分页读取年度报告。
+#[tauri::command]
+pub async fn archive_page(
+    state: State<'_, SharedEngine>,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<if_core::state::AnnualReport>, String> {
+    Ok(state.0.archive_page(offset, limit))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

@@ -20,6 +20,7 @@ use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender, TryRecvErro
 
 use crate::{
     ai,
+    archive,
     automation,
     calendar::Calendar,
     civilization,
@@ -312,6 +313,26 @@ impl EngineHandle {
         })
     }
 
+    /// 分页读取年度报告。
+    pub fn archive_page(&self, offset: usize, limit: usize) -> Vec<crate::state::AnnualReport> {
+        let (reply_tx, reply_rx) = bounded(1);
+        if self
+            .tx
+            .send_timeout(
+                EngineCommand::ArchivePage {
+                    offset,
+                    limit,
+                    reply: reply_tx,
+                },
+                Duration::from_millis(500),
+            )
+            .is_err()
+        {
+            return Vec::new();
+        }
+        reply_rx.recv_timeout(Duration::from_millis(800)).unwrap_or_default()
+    }
+
     /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
     fn request<F>(&self, build: F) -> Ack
     where
@@ -492,7 +513,8 @@ impl Engine {
             // 生产推进与时间推进必须用同一个游戏秒增量，否则离线与在线会分叉。
             let game_dt = if self.state.paused { 0.0 } else { dt * self.state.speed };
             if game_dt > 0.0 {
-                let _ = production::advance(&mut self.state, self.game_config.defs(), game_dt);
+                let step = production::advance(&mut self.state, self.game_config.defs(), game_dt);
+                archive::accumulate(&mut self.state, &step);
 
                 let completed = technology::advance(
                     &mut self.state,
@@ -501,6 +523,12 @@ impl Engine {
                 );
                 for tech_id in completed {
                     eprintln!("[if-core] 研究完成：{tech_id}");
+                    archive::record_event(
+                        &mut self.state,
+                        &self.calendar,
+                        "research",
+                        format!("完成研究：{tech_id}"),
+                    );
                     self.refresh_modifiers();
                 }
 
@@ -540,6 +568,16 @@ impl Engine {
                         decision.objective, decision.action, decision.reason
                     );
                     self.refresh_modifiers();
+                }
+
+                let closed = archive::close_year_if_needed(&mut self.state, &self.calendar);
+                for report in closed {
+                    eprintln!(
+                        "[if-core] 年度报告：第 {} 年，营收 {}，结余 {}",
+                        report.year,
+                        report.revenue.format(),
+                        report.money.format()
+                    );
                 }
             }
             // 节拍计数与暂停无关：它是"引擎还活着"的证据。游戏时间另由 `advance` 管。
@@ -706,6 +744,17 @@ impl Engine {
                             receipt.reward.format(),
                             receipt.currency
                         );
+                        archive::record_event(
+                            &mut self.state,
+                            &self.calendar,
+                            "prestige",
+                            format!(
+                                "转生 {}：+{} {}",
+                                receipt.layer,
+                                receipt.reward.format(),
+                                receipt.currency
+                            ),
+                        );
                         self.refresh_modifiers();
                         self.publish();
                         Ack::ok(self.rev)
@@ -758,6 +807,12 @@ impl Engine {
                 let ack = match result {
                     Ok(()) => {
                         eprintln!("[if-core] 区域解锁：{id}");
+                        archive::record_event(
+                            &mut self.state,
+                            &self.calendar,
+                            "region",
+                            format!("解锁区域：{id}"),
+                        );
                         self.refresh_modifiers();
                         self.publish();
                         Ack::ok(self.rev)
@@ -765,6 +820,15 @@ impl Engine {
                     Err(error) => Ack::rejected_with(self.rev, error.code),
                 };
                 Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::ArchivePage {
+                offset,
+                limit,
+                reply,
+            } => {
+                let page = archive::report_page(&self.state, offset, limit);
+                let _ = reply.send(page);
                 ControlFlow::Continue
             }
             EngineCommand::Quit => ControlFlow::Break,

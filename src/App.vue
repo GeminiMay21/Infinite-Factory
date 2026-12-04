@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import Ai from "./views/Ai.vue";
+import Archive from "./views/Archive.vue";
 import Automation from "./views/Automation.vue";
 import Civilization from "./views/Civilization.vue";
 import Dashboard from "./views/Dashboard.vue";
@@ -22,7 +23,8 @@ type ViewKey =
   | "automation"
   | "civilization"
   | "expansion"
-  | "ai";
+  | "ai"
+  | "archive";
 const view = ref<ViewKey>("dashboard");
 
 const now = ref(Date.now());
@@ -176,8 +178,17 @@ const statusClass = computed(() => ({
           <span>工业 AI</span>
           <small>AI</small>
         </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'archive' }"
+          type="button"
+          @click="view = 'archive'"
+        >
+          <span>档案</span>
+          <small>Archive</small>
+        </button>
         <p class="rail-note">
-          档案页按计划 P7 接入事件流与年度报告。
+          平衡与发布准备按计划 P8 收尾。
         </p>
       </nav>
 
@@ -229,7 +240,8 @@ const statusClass = computed(() => ({
         <Automation v-else-if="view === 'automation'" />
         <Civilization v-else-if="view === 'civilization'" />
         <Expansion v-else-if="view === 'expansion'" />
-        <Ai v-else />
+        <Ai v-else-if="view === 'ai'" />
+        <Archive v-else />
       </main>
     </div>
   </div>

@@ -40,6 +40,75 @@ pub struct RegionView {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProducedView {
+    pub res: String,
+    pub name: String,
+    pub amount: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnualReportView {
+    pub year: u32,
+    pub era: u32,
+    pub money: String,
+    pub revenue: String,
+    pub prestiges: u32,
+    pub produced: Vec<ProducedView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveEventView {
+    pub at_sec: f64,
+    pub year: u32,
+    pub kind: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonumentView {
+    pub id: String,
+    pub year: u32,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveView {
+    pub total_reports: u32,
+    pub total_events: u32,
+    pub recent_reports: Vec<AnnualReportView>,
+    pub recent_events: Vec<ArchiveEventView>,
+    pub monuments: Vec<MonumentView>,
+}
+
+fn report_view(report: &crate::state::AnnualReport, defs: &GameDefs) -> AnnualReportView {
+    AnnualReportView {
+        year: report.year,
+        era: report.era,
+        money: report.money.format(),
+        revenue: report.revenue.format(),
+        prestiges: report.prestiges,
+        produced: report
+            .produced
+            .iter()
+            .map(|(res, amount)| ProducedView {
+                res: res.clone(),
+                name: defs
+                    .resource(res)
+                    .map(|def| def.name.clone())
+                    .unwrap_or_else(|| res.clone()),
+                amount: amount.format(),
+            })
+            .collect(),
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RegionsView {
     pub current_era: u32,
     pub capacity: String,
@@ -284,6 +353,8 @@ pub struct Snapshot {
     pub ai: AiView,
     /// 区域与物流。
     pub regions: RegionsView,
+    /// 文明档案。
+    pub archive: ArchiveView,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -377,6 +448,13 @@ impl Snapshot {
                 capacity: "0".to_string(),
                 load: "0".to_string(),
                 regions: Vec::new(),
+            },
+            archive: ArchiveView {
+                total_reports: 0,
+                total_events: 0,
+                recent_reports: Vec::new(),
+                recent_events: Vec::new(),
+                monuments: Vec::new(),
             },
             uptime_sec: 0.0,
             tick_interval_ms: 0,
@@ -627,6 +705,44 @@ impl Snapshot {
                 .collect(),
         };
 
+        let archive = ArchiveView {
+            total_reports: state.archive.reports.len() as u32,
+            total_events: state.archive.events.len() as u32,
+            recent_reports: state
+                .archive
+                .reports
+                .iter()
+                .rev()
+                .take(20)
+                .map(|report| report_view(report, defs))
+                .collect(),
+            recent_events: state
+                .archive
+                .events
+                .iter()
+                .rev()
+                .take(20)
+                .map(|event| ArchiveEventView {
+                    at_sec: event.at_sec,
+                    year: event.year,
+                    kind: event.kind.clone(),
+                    message: event.message.clone(),
+                })
+                .collect(),
+            monuments: state
+                .archive
+                .monuments
+                .iter()
+                .rev()
+                .map(|monument| MonumentView {
+                    id: monument.id.clone(),
+                    year: monument.year,
+                    name: monument.name.clone(),
+                    description: monument.description.clone(),
+                })
+                .collect(),
+        };
+
         Self {
             rev: meta.rev,
             real_time_ms: meta.real_time_ms,
@@ -654,6 +770,7 @@ impl Snapshot {
             civilization,
             ai,
             regions,
+            archive,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),

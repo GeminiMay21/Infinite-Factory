@@ -43,6 +43,26 @@ pub const MAX_SEGMENTS: u32 = 4096;
 /// 单段最小前进量，防止浮点贴边导致空转。
 const MIN_STEP: f64 = 1e-6;
 
+impl StepReport {
+    /// 把另一份账本并入（离线按年切块时用）。
+    pub fn merge(&mut self, other: StepReport) {
+        for (resource, amount) in other.produced {
+            let entry = self.produced.entry(resource).or_insert(Dec::ZERO);
+            *entry = *entry + amount;
+        }
+        for (resource, amount) in other.consumed {
+            let entry = self.consumed.entry(resource).or_insert(Dec::ZERO);
+            *entry = *entry + amount;
+        }
+        for (resource, amount) in other.wasted {
+            let entry = self.wasted.entry(resource).or_insert(Dec::ZERO);
+            *entry = *entry + amount;
+        }
+        self.segments = self.segments.saturating_add(other.segments);
+        self.capped |= other.capped;
+    }
+}
+
 /// 一次推进的守恒账本。
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

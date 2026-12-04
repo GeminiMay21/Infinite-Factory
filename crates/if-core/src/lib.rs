@@ -29,6 +29,7 @@ pub mod calendar;
 pub mod civilization;
 pub mod ai;
 pub mod analysis;
+pub mod archive;
 pub mod automation;
 pub mod command;
 pub mod config;

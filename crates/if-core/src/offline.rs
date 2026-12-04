@@ -10,6 +10,8 @@
 use serde::Serialize;
 
 use crate::{
+    archive,
+    calendar::Calendar,
     defs::GameDefs,
     production::{self, StepReport},
     state::GameState,
@@ -156,21 +158,46 @@ impl OfflineOutcome {
 pub fn catch_up_factory(
     state: &mut GameState,
     defs: &GameDefs,
+    calendar: &Calendar,
     now_wall_ms: u64,
     cap_seconds: f64,
 ) -> OfflineOutcome {
     let report = catch_up(state, now_wall_ms, cap_seconds);
-    let production = if report.simulated_seconds > 0.0 {
-        production::advance(state, defs, report.simulated_seconds)
-    } else {
-        StepReport::default()
-    };
+    let mut production = StepReport::default();
+
+    if report.simulated_seconds > 0.0 {
+        // 按年份边界切块推进：每跨一年就生成一份年报（离线也要逐年出报告）。
+        let end_time = state.game_seconds;
+        let mut cursor = end_time - report.simulated_seconds;
+        let mut remaining = report.simulated_seconds;
+        let mut guard = 0u32;
+
+        while remaining > 1e-9 && guard < 100_000 {
+            let boundary = calendar.next_year_boundary(cursor).max(cursor);
+            let chunk = (boundary - cursor).min(remaining);
+            let chunk = if chunk <= 1e-9 { remaining } else { chunk };
+
+            let step = production::advance(state, defs, chunk);
+            archive::accumulate(state, &step);
+            production.merge(step);
+
+            cursor += chunk;
+            remaining -= chunk;
+            state.game_seconds = cursor;
+            let _ = archive::close_year_if_needed(state, calendar);
+            guard += 1;
+        }
+
+        state.game_seconds = end_time;
+    }
+
     OfflineOutcome { report, production }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
 
     const HOUR_MS: u64 = 3_600_000;
 
@@ -271,11 +298,45 @@ mod tests {
     }
 
     #[test]
+    fn offline_generates_annual_reports() {
+        let config = Config::embedded().expect("config");
+        let calendar = Calendar::from_config(config.eras());
+        let mut state = GameState::starter(config.defs(), 1_000, 1);
+        state.last_seen_wall_ms = 1_000;
+
+        let cap = 4_000.0;
+        let outcome = catch_up_factory(
+            &mut state,
+            config.defs(),
+            &calendar,
+            1_000 + (cap * 1_000.0) as u64,
+            cap,
+        );
+        assert!((outcome.report.simulated_seconds - cap).abs() < 1.0);
+        assert!(
+            state.archive.reports.len() >= 3,
+            "离线数年应生成多份年报：{}",
+            state.archive.reports.len()
+        );
+        let years: Vec<u32> = state
+            .archive
+            .reports
+            .iter()
+            .map(|report| report.year)
+            .collect();
+        assert!(
+            years.windows(2).all(|pair| pair[0] < pair[1]),
+            "报告年份必须递增：{years:?}"
+        );
+    }
+
+    #[test]
     fn offline_production_matches_online() {
         use crate::config::Config;
 
         let config = Config::embedded().expect("config");
         let defs = config.defs();
+        let calendar = Calendar::from_config(config.eras());
 
         let mut online = GameState::starter(defs, 1_000, 1);
         for _ in 0..3600 {
@@ -285,7 +346,13 @@ mod tests {
 
         let mut offline = GameState::starter(defs, 1_000, 1);
         offline.last_seen_wall_ms = 1_000;
-        let outcome = catch_up_factory(&mut offline, defs, 1_000 + HOUR_MS, DEFAULT_OFFLINE_CAP_SECONDS);
+        let outcome = catch_up_factory(
+            &mut offline,
+            defs,
+            &calendar,
+            1_000 + HOUR_MS,
+            DEFAULT_OFFLINE_CAP_SECONDS,
+        );
 
         assert!((outcome.report.simulated_seconds - 3600.0).abs() < 1e-6);
         assert!(outcome.has_production());
@@ -306,6 +373,7 @@ mod tests {
         use crate::config::Config;
 
         let config = Config::embedded().expect("config");
+        let calendar = Calendar::from_config(config.eras());
         let mut state = GameState::starter(config.defs(), 1_000, 1);
         state.paused = true;
         state.last_seen_wall_ms = 1_000;
@@ -313,6 +381,7 @@ mod tests {
         let outcome = catch_up_factory(
             &mut state,
             config.defs(),
+            &calendar,
             1_000 + HOUR_MS,
             DEFAULT_OFFLINE_CAP_SECONDS,
         );

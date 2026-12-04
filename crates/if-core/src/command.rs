@@ -145,6 +145,12 @@ pub enum EngineCommand {
         id: String,
         reply: Option<Sender<Ack>>,
     },
+    /// 分页读取年度报告（从旧到新）。
+    ArchivePage {
+        offset: usize,
+        limit: usize,
+        reply: Sender<Vec<crate::state::AnnualReport>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

@@ -258,6 +258,66 @@ impl Default for RegionState {
     }
 }
 
+/// 档案事件（只增）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveEvent {
+    pub at_sec: f64,
+    pub year: u32,
+    pub kind: String,
+    pub message: String,
+}
+
+/// 年度报告（只增，一年一份）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnualReport {
+    pub year: u32,
+    pub era: u32,
+    pub money: Dec,
+    pub revenue: Dec,
+    pub produced: BTreeMap<String, Dec>,
+    pub prestiges: u32,
+}
+
+/// 纪念碑（只增，不可删）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Monument {
+    pub id: String,
+    pub year: u32,
+    pub name: String,
+    pub description: String,
+}
+
+/// 文明档案：事件流、年度报告、纪念碑与当年累计。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ArchiveState {
+    pub events: Vec<ArchiveEvent>,
+    pub reports: Vec<AnnualReport>,
+    pub monuments: Vec<Monument>,
+    /// 已生成报告的最后一个年份（1 基）。
+    pub last_report_year: u32,
+    /// 本年度累计产出。
+    pub year_produced: BTreeMap<String, Dec>,
+    /// 本年度开始时的累计销售额（用于算年度营收）。
+    pub year_revenue_start: Dec,
+}
+
+impl Default for ArchiveState {
+    fn default() -> Self {
+        Self {
+            events: Vec::new(),
+            reports: Vec::new(),
+            monuments: Vec::new(),
+            last_report_year: 1,
+            year_produced: BTreeMap::new(),
+            year_revenue_start: Dec::ZERO,
+        }
+    }
+}
+
 /// 一局游戏的完整状态根。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -318,6 +378,9 @@ pub struct GameState {
 
     /// 区域与物流。
     pub regions: RegionState,
+
+    /// 文明档案。
+    pub archive: ArchiveState,
 }
 
 impl Default for GameState {
@@ -342,6 +405,7 @@ impl Default for GameState {
             civilization: CivilizationState::default(),
             ai: AiState::default(),
             regions: RegionState::default(),
+            archive: ArchiveState::default(),
         }
     }
 }
@@ -369,6 +433,7 @@ impl GameState {
             civilization: CivilizationState::default(),
             ai: AiState::default(),
             regions: RegionState::default(),
+            archive: ArchiveState::default(),
         }
     }
 
@@ -559,6 +624,16 @@ impl GameState {
             self.regions.capacity = 0.0;
             changed = true;
         }
+        if self.archive.last_report_year == 0 {
+            self.archive.last_report_year = 1;
+            changed = true;
+        }
+        for report in &mut self.archive.reports {
+            if report.year == 0 {
+                report.year = 1;
+                changed = true;
+            }
+        }
         changed
     }
 
@@ -651,6 +726,16 @@ impl GameState {
         }
         if !self.regions.capacity.is_finite() || self.regions.capacity < 0.0 {
             return Err("物流容量非法");
+        }
+        for report in &self.archive.reports {
+            if report.year == 0 {
+                return Err("年度报告年份非法");
+            }
+        }
+        for monument in &self.archive.monuments {
+            if monument.id.trim().is_empty() || monument.name.trim().is_empty() {
+                return Err("纪念碑缺少 id 或名称");
+            }
         }
         Ok(())
     }

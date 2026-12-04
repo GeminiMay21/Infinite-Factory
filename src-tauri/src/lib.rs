@@ -123,6 +123,7 @@ pub fn run() {
             commands::ai_toggle,
             commands::ai_objective,
             commands::region_unlock,
+            commands::archive_page,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,
@@ -199,9 +200,11 @@ fn boot(app: &tauri::AppHandle) -> Result<BootReport, Box<dyn Error>> {
                 ));
                 recovery = Some(info);
             }
+            let offline_calendar = if_core::Calendar::from_config(config.eras());
             let offline_outcome = catch_up_factory(
                 &mut state,
                 config.defs(),
+                &offline_calendar,
                 now,
                 DEFAULT_OFFLINE_CAP_SECONDS,
             );
