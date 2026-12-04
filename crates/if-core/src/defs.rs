@@ -445,11 +445,7 @@ fn check_buildings(
     }
 }
 
-fn check_coverage(
-    buildings: &[BuildingDef],
-    recipes: &[RecipeDef],
-    errors: &mut Vec<ConfigError>,
-) {
+fn check_coverage(buildings: &[BuildingDef], recipes: &[RecipeDef], errors: &mut Vec<ConfigError>) {
     let recipe_ids: BTreeSet<&str> = recipes.iter().map(|recipe| recipe.id.as_str()).collect();
     let mut used: BTreeSet<&str> = BTreeSet::new();
 
@@ -526,10 +522,7 @@ fn compute_order(recipes: &[RecipeDef]) -> Result<Vec<usize>, Vec<usize>> {
     for (consumer, recipe) in recipes.iter().enumerate() {
         for input in &recipe.inputs {
             for (producer, other) in recipes.iter().enumerate() {
-                let produces = other
-                    .outputs
-                    .iter()
-                    .any(|output| output.res == input.res);
+                let produces = other.outputs.iter().any(|output| output.res == input.res);
                 if produces && adjacency[producer].insert(consumer) {
                     indegree[consumer] += 1;
                 }
@@ -559,9 +552,7 @@ fn compute_order(recipes: &[RecipeDef]) -> Result<Vec<usize>, Vec<usize>> {
     if order.len() == count {
         Ok(order)
     } else {
-        Err((0..count)
-            .filter(|index| indegree[*index] > 0)
-            .collect())
+        Err((0..count).filter(|index| indegree[*index] > 0).collect())
     }
 }
 
@@ -643,10 +634,7 @@ mod tests {
             BuildingFile {
                 version: 1,
                 starting: Vec::new(),
-                buildings: vec![
-                    building("r1_building", "r1"),
-                    building("r2_building", "r2"),
-                ],
+                buildings: vec![building("r1_building", "r1"), building("r2_building", "r2")],
             },
             RecipeFile {
                 version: 1,

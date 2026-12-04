@@ -84,14 +84,12 @@ fn decide_growth(
         .iter()
         .filter(|def| {
             let owned = state.building(&def.id).map(|b| b.count).unwrap_or(0);
-            owned < def.max_count && production::build_cost(def, owned, state.modifiers.cost_multiplier()).money <= state.money
+            owned < def.max_count
+                && production::build_cost(def, owned, state.modifiers.cost_multiplier()).money
+                    <= state.money
         })
         .collect();
-    candidates.sort_by(|a, b| {
-        a.tier
-            .cmp(&b.tier)
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    candidates.sort_by(|a, b| a.tier.cmp(&b.tier).then_with(|| a.id.cmp(&b.id)));
     let def = candidates.first()?;
 
     let owned = state.building(&def.id).map(|b| b.count).unwrap_or(0);

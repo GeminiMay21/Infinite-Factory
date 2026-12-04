@@ -1,0 +1,15 @@
+[package]
+name = "if-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Infinite Factory 无头平衡模拟器"
+
+[[bin]]
+name = "if-sim"
+path = "src/main.rs"
+
+[dependencies]
+if-core = { path = "../if-core" }

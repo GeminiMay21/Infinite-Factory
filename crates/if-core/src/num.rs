@@ -339,16 +339,12 @@ fn align(left: Dec, right: Dec) -> (f64, f64, i32) {
     let exponent = left.e.max(right.e);
     let left_delta = left.e - exponent;
     let right_delta = right.e - exponent;
-    let left_value = if left.is_zero() {
-        0.0
-    } else if left_delta < -ALIGN_LIMIT {
+    let left_value = if left.is_zero() || left_delta < -ALIGN_LIMIT {
         0.0
     } else {
         left.m * 10f64.powi(left_delta)
     };
-    let right_value = if right.is_zero() {
-        0.0
-    } else if right_delta < -ALIGN_LIMIT {
+    let right_value = if right.is_zero() || right_delta < -ALIGN_LIMIT {
         0.0
     } else {
         right.m * 10f64.powi(right_delta)
@@ -379,7 +375,7 @@ impl Sub for Dec {
     type Output = Dec;
 
     fn sub(self, other: Self) -> Self {
-        self + other.negated()
+        <Self as Add>::add(self, other.negated())
     }
 }
 
@@ -521,15 +517,7 @@ mod tests {
     #[test]
     fn normalization_keeps_mantissa_in_range() {
         for value in [
-            1.0,
-            9.99,
-            10.0,
-            1234.5,
-            0.1,
-            0.000_123,
-            -42.0,
-            1e300,
-            1e-300,
+            1.0, 9.99, 10.0, 1234.5, 0.1, 0.000_123, -42.0, 1e300, 1e-300,
         ] {
             let number = dec(value);
             if number.is_zero() {
@@ -651,7 +639,7 @@ mod tests {
 
     #[test]
     fn approx_eq_uses_relative_error() {
-        assert!(dec(1000.0).approx_eq(dec(1000.000_000_1), 1e-9));
+        assert!(dec(1000.0).approx_eq(dec(1000.000000100), 1e-9));
         assert!(!dec(1000.0).approx_eq(dec(1001.0), 1e-9));
         assert!(Dec::ZERO.approx_eq(Dec::ZERO, 1e-9));
     }

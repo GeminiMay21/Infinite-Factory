@@ -627,14 +627,27 @@ impl Snapshot {
                     count,
                     enabled,
                     output_per_sec: output_per_sec.format(),
-                    build_cost: format_cost(defs, &production::build_cost(def, count, state.modifiers.cost_multiplier())),
+                    build_cost: format_cost(
+                        defs,
+                        &production::build_cost(def, count, state.modifiers.cost_multiplier()),
+                    ),
                     upgrade_cost: if current.is_some() && level < def.max_level {
-                        format_cost(defs, &production::upgrade_cost(def, level, state.modifiers.cost_multiplier()))
+                        format_cost(
+                            defs,
+                            &production::upgrade_cost(
+                                def,
+                                level,
+                                state.modifiers.cost_multiplier(),
+                            ),
+                        )
                     } else if current.is_some() {
                         "已满级".to_string()
                     } else {
                         // 未建造时展示"建造后升级"的参考成本。
-                        format_cost(defs, &production::upgrade_cost(def, 1, state.modifiers.cost_multiplier()))
+                        format_cost(
+                            defs,
+                            &production::upgrade_cost(def, 1, state.modifiers.cost_multiplier()),
+                        )
                     },
                     max_level: def.max_level,
                     max_count: def.max_count,

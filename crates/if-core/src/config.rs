@@ -34,7 +34,8 @@ const TECHNOLOGIES_JSON: &str = include_str!("../../../assets/config/technologie
 const CIVILIZATION_JSON: &str = include_str!("../../../assets/config/civilization.json");
 const REGIONS_JSON: &str = include_str!("../../../assets/config/regions.json");
 const EMPTY_TECH_JSON: &str = r#"{"version":1,"branches":[],"nodes":[]}"#;
-const EMPTY_CIV_JSON: &str = r#"{"version":1,"levels":[{"level":1,"name":"起点","threshold":"0"}],"layers":[]}"#;
+const EMPTY_CIV_JSON: &str =
+    r#"{"version":1,"levels":[{"level":1,"name":"起点","threshold":"0"}],"layers":[]}"#;
 const EMPTY_REGIONS_JSON: &str = r#"{"version":1,"regions":[]}"#;
 
 /// 一条配置错误：文件 + 字段路径 + 可读原因。
@@ -173,7 +174,10 @@ impl EraConfig {
             errors.push(ConfigError::new(
                 "eras.json",
                 "segments[0].fromYear",
-                format!("第一个分段必须从第 1 年开始，实际 {}", self.segments[0].from_year),
+                format!(
+                    "第一个分段必须从第 1 年开始，实际 {}",
+                    self.segments[0].from_year
+                ),
             ));
         }
 
@@ -212,7 +216,11 @@ impl EraConfig {
 
     fn check_eras(&self, errors: &mut Vec<ConfigError>) {
         if self.eras.is_empty() {
-            errors.push(ConfigError::new("eras.json", "eras", "至少需要一个时代定义"));
+            errors.push(ConfigError::new(
+                "eras.json",
+                "eras",
+                "至少需要一个时代定义",
+            ));
             return;
         }
 
@@ -221,7 +229,11 @@ impl EraConfig {
         for (index, era) in self.eras.iter().enumerate() {
             let base = format!("eras[{index}]");
             if era.id.trim().is_empty() {
-                errors.push(ConfigError::new("eras.json", format!("{base}.id"), "不能为空"));
+                errors.push(ConfigError::new(
+                    "eras.json",
+                    format!("{base}.id"),
+                    "不能为空",
+                ));
             } else if !ids.insert(era.id.clone()) {
                 errors.push(ConfigError::new(
                     "eras.json",
@@ -230,7 +242,11 @@ impl EraConfig {
                 ));
             }
             if era.name.trim().is_empty() {
-                errors.push(ConfigError::new("eras.json", format!("{base}.name"), "不能为空"));
+                errors.push(ConfigError::new(
+                    "eras.json",
+                    format!("{base}.name"),
+                    "不能为空",
+                ));
             }
             if !indexes.insert(era.index) {
                 errors.push(ConfigError::new(
@@ -544,7 +560,9 @@ mod tests {
         value["segments"][0]["secondsPerYear"] = serde_json::json!(-1.0);
         let errors = Config::from_eras_json(&value.to_string()).unwrap_err();
         assert!(
-            errors.iter().any(|e| e.path == "segments[0].secondsPerYear"),
+            errors
+                .iter()
+                .any(|e| e.path == "segments[0].secondsPerYear"),
             "{errors:?}"
         );
     }
@@ -555,9 +573,7 @@ mod tests {
         value["segments"][0]["era"] = serde_json::json!("missing");
         let errors = Config::from_eras_json(&value.to_string()).unwrap_err();
         assert!(
-            errors
-                .iter()
-                .any(|e| e.message.contains("不存在的时代")),
+            errors.iter().any(|e| e.message.contains("不存在的时代")),
             "{errors:?}"
         );
     }
@@ -567,17 +583,26 @@ mod tests {
         let mut value: serde_json::Value = serde_json::from_str(&valid_json()).unwrap();
         value["eras"][1]["index"] = serde_json::json!(0);
         let errors = Config::from_eras_json(&value.to_string()).unwrap_err();
-        assert!(errors.iter().any(|e| e.message.contains("序号重复")), "{errors:?}");
+        assert!(
+            errors.iter().any(|e| e.message.contains("序号重复")),
+            "{errors:?}"
+        );
     }
 
     #[test]
     fn rejects_unused_era() {
         let mut value: serde_json::Value = serde_json::from_str(&valid_json()).unwrap();
-        value["eras"].as_array_mut().unwrap().push(serde_json::json!({
-            "id": "c", "name": "丙", "index": 2
-        }));
+        value["eras"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "id": "c", "name": "丙", "index": 2
+            }));
         let errors = Config::from_eras_json(&value.to_string()).unwrap_err();
-        assert!(errors.iter().any(|e| e.message.contains("永远不会进入")), "{errors:?}");
+        assert!(
+            errors.iter().any(|e| e.message.contains("永远不会进入")),
+            "{errors:?}"
+        );
     }
 
     #[test]

@@ -59,18 +59,14 @@ impl Calendar {
         let mut start_seconds = 0.0;
 
         for (position, segment) in config.segments.iter().enumerate() {
-            let seconds_per_year = if segment.seconds_per_year.is_finite()
-                && segment.seconds_per_year > 0.0
-            {
-                segment.seconds_per_year
-            } else {
-                // 非法年长退化为 1：宁可时间走得怪，也不要除零/NaN 污染存档。
-                1.0
-            };
-            let era_index = config
-                .era(&segment.era)
-                .map(|era| era.index)
-                .unwrap_or(0);
+            let seconds_per_year =
+                if segment.seconds_per_year.is_finite() && segment.seconds_per_year > 0.0 {
+                    segment.seconds_per_year
+                } else {
+                    // 非法年长退化为 1：宁可时间走得怪，也不要除零/NaN 污染存档。
+                    1.0
+                };
+            let era_index = config.era(&segment.era).map(|era| era.index).unwrap_or(0);
 
             segments.push(CalendarSegment {
                 from_year: segment.from_year.max(1),

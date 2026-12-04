@@ -18,6 +18,8 @@ import {
   regionUnlock as invokeRegionUnlock,
   researchCancel as invokeResearchCancel,
   researchEnqueue as invokeResearchEnqueue,
+  saveExport as invokeSaveExport,
+  saveImport as invokeSaveImport,
   saveNow as invokeSaveNow,
   sellResource as invokeSell,
   setPaused,
@@ -258,6 +260,19 @@ export const useEngineStore = defineStore("engine", () => {
     }
   }
 
+  async function exportSave(): Promise<string | null> {
+    try {
+      return await invokeSaveExport();
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+      return null;
+    }
+  }
+
+  async function importSave(hex: string): Promise<void> {
+    await runAction(invokeSaveImport(hex));
+  }
+
   return {
     snapshot,
     status,
@@ -290,5 +305,7 @@ export const useEngineStore = defineStore("engine", () => {
     setAiObjective,
     unlockRegion,
     archivePage,
+    exportSave,
+    importSave,
   };
 });

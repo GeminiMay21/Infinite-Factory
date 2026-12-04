@@ -10,7 +10,11 @@ import Expansion from "./views/Expansion.vue";
 import Market from "./views/Market.vue";
 import Production from "./views/Production.vue";
 import Research from "./views/Research.vue";
+import Settings from "./views/Settings.vue";
 import { useEngineStore } from "./stores/engine";
+
+const savedTheme = localStorage.getItem("if-theme");
+document.documentElement.dataset.theme = savedTheme === "light" ? "light" : "dark";
 
 const engine = useEngineStore();
 
@@ -24,7 +28,8 @@ type ViewKey =
   | "civilization"
   | "expansion"
   | "ai"
-  | "archive";
+  | "archive"
+  | "settings";
 const view = ref<ViewKey>("dashboard");
 
 const now = ref(Date.now());
@@ -187,8 +192,17 @@ const statusClass = computed(() => ({
           <span>档案</span>
           <small>Archive</small>
         </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'settings' }"
+          type="button"
+          @click="view = 'settings'"
+        >
+          <span>设置</span>
+          <small>Settings</small>
+        </button>
         <p class="rail-note">
-          平衡与发布准备按计划 P8 收尾。
+          成就 / 统计 / 主题 / 存档导入导出都在设置页。
         </p>
       </nav>
 
@@ -241,7 +255,8 @@ const statusClass = computed(() => ({
         <Civilization v-else-if="view === 'civilization'" />
         <Expansion v-else-if="view === 'expansion'" />
         <Ai v-else-if="view === 'ai'" />
-        <Archive v-else />
+        <Archive v-else-if="view === 'archive'" />
+        <Settings v-else />
       </main>
     </div>
   </div>

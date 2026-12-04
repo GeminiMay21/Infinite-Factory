@@ -19,17 +19,14 @@ use std::{
 use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
 
 use crate::{
-    ai,
-    archive,
-    automation,
+    ai, archive, automation,
     calendar::Calendar,
     civilization,
     command::{Ack, EngineCommand},
     config::Config,
     market,
     offline::OfflineReport,
-    production,
-    region,
+    production, region,
     save::{SaveOutcome, SaveReason, SaveSink, SaveStatus},
     snapshot::{Snapshot, SnapshotMeta},
     state::GameState,
@@ -255,10 +252,7 @@ impl EngineHandle {
     }
 
     /// 转生预览。
-    pub fn prestige_preview(
-        &self,
-        layer: &str,
-    ) -> Result<civilization::PrestigePreview, String> {
+    pub fn prestige_preview(&self, layer: &str) -> Result<civilization::PrestigePreview, String> {
         let (reply_tx, reply_rx) = bounded(1);
         if self
             .tx
@@ -330,7 +324,35 @@ impl EngineHandle {
         {
             return Vec::new();
         }
-        reply_rx.recv_timeout(Duration::from_millis(800)).unwrap_or_default()
+        reply_rx
+            .recv_timeout(Duration::from_millis(800))
+            .unwrap_or_default()
+    }
+
+    /// 导出存档为十六进制文本。
+    pub fn export_save(&self) -> Result<String, String> {
+        let (reply_tx, reply_rx) = bounded(1);
+        if self
+            .tx
+            .send_timeout(
+                EngineCommand::ExportSave { reply: reply_tx },
+                Duration::from_millis(500),
+            )
+            .is_err()
+        {
+            return Err("引擎命令队列不可用".to_string());
+        }
+        reply_rx
+            .recv_timeout(Duration::from_millis(1_500))
+            .unwrap_or_else(|_| Err("引擎未响应".to_string()))
+    }
+
+    /// 导入存档（覆盖当前局）。
+    pub fn import_save(&self, hex: &str) -> Ack {
+        self.request(|reply| EngineCommand::ImportSave {
+            hex: hex.to_string(),
+            reply,
+        })
     }
 
     /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
@@ -511,16 +533,17 @@ impl Engine {
 
             self.state.advance(dt);
             // 生产推进与时间推进必须用同一个游戏秒增量，否则离线与在线会分叉。
-            let game_dt = if self.state.paused { 0.0 } else { dt * self.state.speed };
+            let game_dt = if self.state.paused {
+                0.0
+            } else {
+                dt * self.state.speed
+            };
             if game_dt > 0.0 {
                 let step = production::advance(&mut self.state, self.game_config.defs(), game_dt);
                 archive::accumulate(&mut self.state, &step);
 
-                let completed = technology::advance(
-                    &mut self.state,
-                    self.game_config.techs(),
-                    game_dt,
-                );
+                let completed =
+                    technology::advance(&mut self.state, self.game_config.techs(), game_dt);
                 for tech_id in completed {
                     eprintln!("[if-core] 研究完成：{tech_id}");
                     archive::record_event(
@@ -545,16 +568,10 @@ impl Engine {
                 // 文明等级与时代峰值随销售额/时间推进。
                 let era_index = self.calendar.era_index_at(self.state.game_seconds);
                 civilization::record_era(&mut self.state, era_index);
-                if civilization::refresh_level(
-                    &mut self.state,
-                    self.game_config.civilization(),
-                )
-                .is_some()
+                if civilization::refresh_level(&mut self.state, self.game_config.civilization())
+                    .is_some()
                 {
-                    eprintln!(
-                        "[if-core] 文明升级：Lv{}",
-                        self.state.civilization.level
-                    );
+                    eprintln!("[if-core] 文明升级：Lv{}", self.state.civilization.level);
                     self.refresh_modifiers();
                 }
 
@@ -714,12 +731,9 @@ impl Engine {
                 ControlFlow::Continue
             }
             EngineCommand::PrestigePreview { layer, reply } => {
-                let result = civilization::preview(
-                    &self.state,
-                    self.game_config.civilization(),
-                    &layer,
-                )
-                .map_err(|error| error.to_string());
+                let result =
+                    civilization::preview(&self.state, self.game_config.civilization(), &layer)
+                        .map_err(|error| error.to_string());
                 let _ = reply.send(result);
                 ControlFlow::Continue
             }
@@ -766,11 +780,8 @@ impl Engine {
             }
             EngineCommand::PermanentBuy { id, reply } => {
                 let config = Arc::clone(&self.game_config);
-                let result = civilization::buy_permanent(
-                    &mut self.state,
-                    config.civilization(),
-                    &id,
-                );
+                let result =
+                    civilization::buy_permanent(&mut self.state, config.civilization(), &id);
                 let ack = match result {
                     Ok(level) => {
                         eprintln!("[if-core] 永久科技 {id} → Lv{level}");
@@ -798,12 +809,7 @@ impl Engine {
             EngineCommand::RegionUnlock { id, reply } => {
                 let config = Arc::clone(&self.game_config);
                 let current_era = self.calendar.era_index_at(self.state.game_seconds);
-                let result = region::unlock(
-                    &mut self.state,
-                    config.regions(),
-                    current_era,
-                    &id,
-                );
+                let result = region::unlock(&mut self.state, config.regions(), current_era, &id);
                 let ack = match result {
                     Ok(()) => {
                         eprintln!("[if-core] 区域解锁：{id}");
@@ -831,6 +837,37 @@ impl Engine {
                 let _ = reply.send(page);
                 ControlFlow::Continue
             }
+            EngineCommand::ExportSave { reply } => {
+                let result = crate::save::export_hex(
+                    &self.state,
+                    self.game_config.version(),
+                    real_time_ms(),
+                )
+                .map_err(|error| error.to_string());
+                let _ = reply.send(result);
+                ControlFlow::Continue
+            }
+            EngineCommand::ImportSave { hex, reply } => {
+                let ack = match crate::save::import_hex(&hex) {
+                    Ok(loaded) => {
+                        self.state = loaded.state;
+                        region::ensure_starting(&mut self.state, self.game_config.regions());
+                        self.refresh_modifiers();
+                        let outcome = self.persist(SaveReason::Manual, true);
+                        if !outcome.ok {
+                            eprintln!("[if-core] 导入后保存失败");
+                        }
+                        self.publish();
+                        Ack::ok(self.rev)
+                    }
+                    Err(error) => {
+                        eprintln!("[if-core] 导入失败：{error}");
+                        Ack::rejected_with(self.rev, "E_CORRUPT")
+                    }
+                };
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
             EngineCommand::Quit => ControlFlow::Break,
             EngineCommand::BuildBuilding {
                 def_id,
@@ -838,17 +875,15 @@ impl Engine {
                 reply,
             } => {
                 let config = Arc::clone(&self.game_config);
-                let ack = self.mutate(|state| {
-                    production::try_build(state, config.defs(), &def_id, count)
-                });
+                let ack = self
+                    .mutate(|state| production::try_build(state, config.defs(), &def_id, count));
                 Self::reply(reply, ack);
                 ControlFlow::Continue
             }
             EngineCommand::UpgradeBuilding { def_id, reply } => {
                 let config = Arc::clone(&self.game_config);
-                let ack = self.mutate(|state| {
-                    production::try_upgrade(state, config.defs(), &def_id)
-                });
+                let ack =
+                    self.mutate(|state| production::try_upgrade(state, config.defs(), &def_id));
                 Self::reply(reply, ack);
                 ControlFlow::Continue
             }

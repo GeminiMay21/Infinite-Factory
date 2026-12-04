@@ -224,10 +224,7 @@ pub fn unlock(
     if position > 0 {
         let previous = &config.regions()[position - 1];
         if !state.regions.unlocked.contains(&previous.id) {
-            return Err(error(
-                "E_LOCKED",
-                format!("需要先解锁 {}", previous.name),
-            ));
+            return Err(error("E_LOCKED", format!("需要先解锁 {}", previous.name)));
         }
     }
 
@@ -303,7 +300,9 @@ mod tests {
         unlock(&mut state, config.regions(), 0, "complex").expect("complex");
 
         assert_eq!(
-            unlock(&mut state, config.regions(), 0, "city").unwrap_err().code,
+            unlock(&mut state, config.regions(), 0, "city")
+                .unwrap_err()
+                .code,
             "E_LOCKED",
             "时代不足"
         );

@@ -124,6 +124,8 @@ pub fn run() {
             commands::ai_objective,
             commands::region_unlock,
             commands::archive_page,
+            commands::save_export,
+            commands::save_import,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,

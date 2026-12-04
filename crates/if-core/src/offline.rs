@@ -273,11 +273,7 @@ mod tests {
     #[test]
     fn tiny_backwards_jitter_is_not_alarming() {
         let mut state = state_at(10 * HOUR_MS);
-        let report = catch_up(
-            &mut state,
-            10 * HOUR_MS - 200,
-            DEFAULT_OFFLINE_CAP_SECONDS,
-        );
+        let report = catch_up(&mut state, 10 * HOUR_MS - 200, DEFAULT_OFFLINE_CAP_SECONDS);
         assert!(!report.clock_skew);
         assert!(report.is_empty());
     }

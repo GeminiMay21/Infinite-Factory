@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.infinitefactory.desktop",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "corepack pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "corepack pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -19,7 +19,17 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
+    "publisher": "Infinite Factory",
+    "copyright": "© 2026 Infinite Factory",
+    "category": "Game",
     "shortDescription": "工业文明进化型挂机增量游戏",
-    "longDescription": "从一座简陋工厂起步，在游戏时间里走过数百年，把单厂扩张为跨星球的工业网络。"
+    "longDescription": "从一座简陋工厂起步，在游戏时间里走过数百年，把单厂扩张为跨星球的工业网络。",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

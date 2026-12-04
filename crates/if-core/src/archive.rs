@@ -91,7 +91,7 @@ pub fn report_page(state: &GameState, offset: usize, limit: usize) -> Vec<Annual
         .reports
         .iter()
         .skip(offset)
-        .take(limit.max(1).min(500))
+        .take(limit.clamp(1, 500))
         .cloned()
         .collect()
 }
@@ -136,7 +136,9 @@ mod tests {
     fn accumulates_production_into_year() {
         let (mut state, _config, _calendar) = setup();
         let mut report = StepReport::default();
-        report.produced.insert("steel".to_string(), Dec::from_u64(10));
+        report
+            .produced
+            .insert("steel".to_string(), Dec::from_u64(10));
         accumulate(&mut state, &report);
         assert_eq!(state.archive.year_produced["steel"], Dec::from_u64(10));
     }
@@ -146,7 +148,9 @@ mod tests {
         let (mut state, _config, calendar) = setup();
         state.civilization.lifetime_revenue = Dec::from_u64(500);
         let mut report = StepReport::default();
-        report.produced.insert("steel".to_string(), Dec::from_u64(7));
+        report
+            .produced
+            .insert("steel".to_string(), Dec::from_u64(7));
         accumulate(&mut state, &report);
         // 第 2 年起始 = 600 游戏秒；进入第 3 年时应生成第 2 年报告。
         state.game_seconds = calendar.year_start_seconds(3) + 1.0;

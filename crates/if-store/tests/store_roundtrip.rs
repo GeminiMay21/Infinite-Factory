@@ -268,11 +268,7 @@ fn store_thread_processes_async_saves_before_shutdown() {
     let handle = if_store::StoreHandle::spawn(store);
 
     for index in 0..5 {
-        let outcome = handle.enqueue(
-            sample_state(index as f64),
-            SaveReason::Auto,
-            false,
-        );
+        let outcome = handle.enqueue(sample_state(index as f64), SaveReason::Auto, false);
         assert!(outcome.ok, "异步投递应成功：{outcome:?}");
     }
 

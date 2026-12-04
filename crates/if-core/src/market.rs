@@ -76,9 +76,8 @@ pub fn unit_price(defs: &GameDefs, state: &GameState, res: &str) -> Result<Dec, 
         .unwrap_or_else(|| (def.capacity.to_f64() * 0.1).max(1.0));
 
     let decay = 1.0 / (1.0 + sold / scale);
-    let price = def.base_value
-        * Dec::from_f64(decay)
-        * Dec::from_f64(state.modifiers.market_multiplier());
+    let price =
+        def.base_value * Dec::from_f64(decay) * Dec::from_f64(state.modifiers.market_multiplier());
     Ok(price)
 }
 
@@ -116,13 +115,7 @@ pub fn sell(
     // 销售额进入文明累计，驱动文明等级与转生公式。
     civilization::record_revenue(state, total);
 
-    let sold = state
-        .market
-        .sold
-        .get(res)
-        .copied()
-        .unwrap_or(Dec::ZERO)
-        + amount;
+    let sold = state.market.sold.get(res).copied().unwrap_or(Dec::ZERO) + amount;
     state.market.sold.insert(res.to_string(), sold);
 
     Ok(SaleReceipt {
@@ -149,8 +142,8 @@ mod tests {
     fn sells_at_base_value() {
         let (mut state, config) = setup();
         let before = state.money;
-        let receipt = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(4)))
-            .expect("sell");
+        let receipt =
+            sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(4))).expect("sell");
 
         // 钢材 baseValue = 24；首次卖出没有衰减。
         assert_eq!(receipt.total, "96");
@@ -163,13 +156,16 @@ mod tests {
     fn price_decays_after_selling() {
         let (mut state, config) = setup();
         state.set_amount("steel", Dec::from_u64(10_000));
-        let first = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(100)))
-            .expect("first");
-        let second = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(100)))
-            .expect("second");
+        let first =
+            sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(100))).expect("first");
+        let second =
+            sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(100))).expect("second");
         let first_price: f64 = first.unit_price.replace(',', "").parse().unwrap();
         let second_price: f64 = second.unit_price.replace(',', "").parse().unwrap();
-        assert!(second_price < first_price, "{first_price} -> {second_price}");
+        assert!(
+            second_price < first_price,
+            "{first_price} -> {second_price}"
+        );
     }
 
     #[test]
@@ -192,8 +188,7 @@ mod tests {
     fn rejects_oversell_without_changing_state() {
         let (mut state, config) = setup();
         let money = state.money;
-        let error = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(11)))
-            .unwrap_err();
+        let error = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(11))).unwrap_err();
         assert_eq!(error.code, "E_MATERIAL");
         assert_eq!(state.amount("steel"), Dec::from_u64(10));
         assert_eq!(state.money, money);

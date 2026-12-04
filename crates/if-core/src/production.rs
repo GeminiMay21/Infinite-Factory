@@ -201,9 +201,7 @@ pub fn try_upgrade(
     let cost = upgrade_cost(def, building.level, state.modifiers.cost_multiplier());
     charge(state, &cost)?;
 
-    let building = state
-        .building_mut(def_id)
-        .expect("刚刚确认过建筑存在");
+    let building = state.building_mut(def_id).expect("刚刚确认过建筑存在");
     building.level += 1;
     Ok(building.level)
 }
@@ -243,7 +241,12 @@ fn charge(state: &mut GameState, cost: &Cost) -> Result<(), ProductionError> {
         if have < *amount {
             return Err(ProductionError::new(
                 "E_MATERIAL",
-                format!("{} 不足：需要 {}，现有 {}", res, amount.format(), have.format()),
+                format!(
+                    "{} 不足：需要 {}，现有 {}",
+                    res,
+                    amount.format(),
+                    have.format()
+                ),
             ));
         }
     }
@@ -417,8 +420,7 @@ fn produced_rates<'a>(defs: &'a GameDefs, rates: &[f64]) -> BTreeMap<&'a str, f6
     for (index, recipe) in defs.recipes().iter().enumerate() {
         let rate = rates.get(index).copied().unwrap_or(0.0);
         for output in &recipe.outputs {
-            *produced.entry(output.res.as_str()).or_insert(0.0) +=
-                rate * output.amount.to_f64();
+            *produced.entry(output.res.as_str()).or_insert(0.0) += rate * output.amount.to_f64();
         }
     }
     produced
@@ -502,9 +504,7 @@ fn attribute_limits<'a>(
             let factor = supply / demand;
             if factor < 0.999 {
                 worst = Some(match worst {
-                    Some((current, current_res)) if current <= factor => {
-                        (current, current_res)
-                    }
+                    Some((current, current_res)) if current <= factor => (current, current_res),
                     _ => (factor, input.res.as_str()),
                 });
             }
@@ -608,7 +608,10 @@ fn apply_segment(
             let amount = input.amount * cycles;
             let next = (state.amount(&input.res) - amount).max(Dec::ZERO);
             state.set_amount(&input.res, next);
-            let entry = report.consumed.entry(input.res.clone()).or_insert(Dec::ZERO);
+            let entry = report
+                .consumed
+                .entry(input.res.clone())
+                .or_insert(Dec::ZERO);
             *entry = *entry + amount;
         }
 
@@ -623,11 +626,17 @@ fn apply_segment(
                 let wasted = amount - accepted;
                 let entry = report.wasted.entry(output.res.clone()).or_insert(Dec::ZERO);
                 *entry = *entry + wasted;
-                let produced = report.produced.entry(output.res.clone()).or_insert(Dec::ZERO);
+                let produced = report
+                    .produced
+                    .entry(output.res.clone())
+                    .or_insert(Dec::ZERO);
                 *produced = *produced + amount;
             } else {
                 state.set_amount(&output.res, next);
-                let entry = report.produced.entry(output.res.clone()).or_insert(Dec::ZERO);
+                let entry = report
+                    .produced
+                    .entry(output.res.clone())
+                    .or_insert(Dec::ZERO);
                 *entry = *entry + amount;
             }
         }
@@ -919,7 +928,8 @@ mod tests {
                 .recipes()
                 .iter()
                 .position(|recipe| recipe.id == recipe_id)
-                .expect("recipe")] / 1.0
+                .expect("recipe")]
+                / 1.0
         };
 
         // 煤供给 1/3 ≈ 0.3333/s；满负荷需求 = 冶炼 0.25 + 电厂 1.0 = 1.25。
@@ -957,10 +967,7 @@ mod tests {
             state.amount("iron_ingot") > before,
             "风电满仓停产时，冶炼应继续消耗库存电力"
         );
-        assert!(
-            state.amount("power") < capacity,
-            "电力库存应被消耗"
-        );
+        assert!(state.amount("power") < capacity, "电力库存应被消耗");
     }
 
     #[test]
@@ -1013,7 +1020,14 @@ mod tests {
             let _ = advance(&mut state, defs, 1.0);
         }
         let per_tick_ms = start.elapsed().as_secs_f64() * 1000.0 / rounds as f64;
-        eprintln!("[perf] 1000 建筑单拍：{per_tick_ms:.3} ms（{}）", if cfg!(debug_assertions) { "debug" } else { "release" });
+        eprintln!(
+            "[perf] 1000 建筑单拍：{per_tick_ms:.3} ms（{}）",
+            if cfg!(debug_assertions) {
+                "debug"
+            } else {
+                "release"
+            }
+        );
         assert!(
             per_tick_ms < 5.0,
             "1000 建筑单拍 {per_tick_ms:.3} ms 超出预算（debug 下上限 5ms）"

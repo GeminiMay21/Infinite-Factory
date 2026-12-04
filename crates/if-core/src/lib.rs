@@ -25,12 +25,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 
-pub mod calendar;
-pub mod civilization;
 pub mod ai;
 pub mod analysis;
 pub mod archive;
 pub mod automation;
+pub mod calendar;
+pub mod civilization;
 pub mod command;
 pub mod config;
 pub mod defs;
@@ -45,26 +45,24 @@ pub mod snapshot;
 pub mod state;
 pub mod technology;
 
+pub use automation::AutomationError;
 pub use calendar::{Calendar, CalendarDate};
+pub use civilization::{CivConfig, PrestigePreview, PrestigeReceipt};
 pub use command::{Ack, EngineCommand};
 pub use config::{Config, ConfigError};
 pub use defs::{Amount, BuildingDef, CostItem, GameDefs, RecipeDef, ResourceDef};
 pub use engine::{Engine, EngineConfig, EngineHandle, EngineSession, MAX_DT_SECONDS};
-pub use automation::AutomationError;
-pub use civilization::{CivConfig, PrestigePreview, PrestigeReceipt};
-pub use state::{AutomationRule, AiState, Objective};
 pub use num::Dec;
 pub use offline::{
     catch_up, catch_up_factory, OfflineOutcome, OfflineReport, DEFAULT_OFFLINE_CAP_SECONDS,
 };
 pub use production::{
-    advance as advance_production, build_cost, capacity_rate, level_factor, solve_rates,
-    try_build, try_toggle, try_upgrade, Cost, ProductionError, StepReport,
+    advance as advance_production, build_cost, capacity_rate, level_factor, solve_rates, try_build,
+    try_toggle, try_upgrade, Cost, ProductionError, StepReport,
 };
 pub use region::RegionConfig;
-pub use save::{
-    SaveError, SaveOutcome, SaveReason, SaveSink, SaveStatus, STATE_SCHEMA_VERSION,
-};
+pub use save::{SaveError, SaveOutcome, SaveReason, SaveSink, SaveStatus, STATE_SCHEMA_VERSION};
 pub use snapshot::Snapshot;
+pub use state::{AiState, AutomationRule, Objective};
 pub use state::{GameState, SPEEDS};
 pub use technology::{progress_ratio, Modifiers, TechTree};

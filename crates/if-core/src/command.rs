@@ -151,6 +151,15 @@ pub enum EngineCommand {
         limit: usize,
         reply: Sender<Vec<crate::state::AnnualReport>>,
     },
+    /// 导出存档为十六进制文本。
+    ExportSave {
+        reply: Sender<Result<String, String>>,
+    },
+    /// 从十六进制文本导入存档（覆盖当前局）。
+    ImportSave {
+        hex: String,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

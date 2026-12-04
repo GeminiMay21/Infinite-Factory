@@ -82,7 +82,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 
 /// 看门狗每次心跳调用：刷新托盘状态文本与 tooltip。
 pub fn refresh(app: &AppHandle, snapshot: &Snapshot) {
-    let state_label = if snapshot.paused { "已暂停" } else { "运行中" };
+    let state_label = if snapshot.paused {
+        "已暂停"
+    } else {
+        "运行中"
+    };
     let mut status = format!(
         "{} · 第 {} 年 · {}",
         state_label, snapshot.year, snapshot.era_name
@@ -156,7 +160,10 @@ fn toggle_pause(app: &AppHandle) {
         let was_paused = engine.0.snapshot().paused;
         let ack = engine.0.set_paused(!was_paused);
         if ack.ok {
-            log(format!("托盘：{}", if was_paused { "恢复运行" } else { "暂停" }));
+            log(format!(
+                "托盘：{}",
+                if was_paused { "恢复运行" } else { "暂停" }
+            ));
             let _ = app.emit("engine://paused", !was_paused);
         } else {
             log("托盘：暂停命令未被引擎接受");

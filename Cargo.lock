@@ -1750,6 +1750,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-sim"
+version = "0.1.0"
+dependencies = [
+ "if-core",
+]
+
+[[package]]
 name = "if-store"
 version = "0.1.0"
 dependencies = [

@@ -24,6 +24,7 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// 异步投递的排队上限。队列满说明磁盘明显跟不上，丢弃一次自动存档比阻塞引擎好。
 const QUEUE_TIMEOUT: Duration = Duration::from_millis(200);
 
+#[allow(clippy::large_enum_variant)] // 自动存档需要整局状态；Box 会为每次存档增加一次堆分配。
 enum StoreRequest {
     Save {
         state: GameState,

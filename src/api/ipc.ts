@@ -441,6 +441,12 @@ export const regionUnlock = (id: string) => invoke<Ack>("region_unlock", { id })
 export const archivePage = (offset: number, limit: number) =>
   invoke<AnnualReportRaw[]>("archive_page", { offset, limit });
 
+/** 导出存档为十六进制文本。 */
+export const saveExport = () => invoke<string>("save_export");
+
+/** 从十六进制文本导入存档。 */
+export const saveImport = (hex: string) => invoke<Ack>("save_import", { hex });
+
 export const hideWindow = () => invoke<void>("window_hide");
 
 export const quitApp = () => invoke<void>("app_quit");

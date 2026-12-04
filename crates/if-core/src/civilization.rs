@@ -501,20 +501,11 @@ pub fn execute(
 }
 
 /// 购买一级永久科技。
-pub fn buy_permanent(
-    state: &mut GameState,
-    config: &CivConfig,
-    id: &str,
-) -> Result<u32, CivError> {
+pub fn buy_permanent(state: &mut GameState, config: &CivConfig, id: &str) -> Result<u32, CivError> {
     let upgrade = config
         .permanent_upgrade(id)
         .ok_or_else(|| error("E_INVALID", format!("未知永久科技：{id}")))?;
-    let current = state
-        .civilization
-        .permanent
-        .get(id)
-        .copied()
-        .unwrap_or(0);
+    let current = state.civilization.permanent.get(id).copied().unwrap_or(0);
     if current >= upgrade.max_level {
         return Err(error("E_CAPACITY", "已达等级上限"));
     }
@@ -545,9 +536,7 @@ pub fn buy_permanent(
 
 /// 每拍刷新文明等级；等级变化时返回新等级。
 pub fn refresh_level(state: &mut GameState, config: &CivConfig) -> Option<u32> {
-    let level = config
-        .level_for(state.civilization.lifetime_revenue)
-        .level;
+    let level = config.level_for(state.civilization.lifetime_revenue).level;
     if level != state.civilization.level {
         state.civilization.level = level;
         Some(level)
@@ -570,12 +559,7 @@ pub fn permanent_next_cost(config: &CivConfig, state: &GameState, id: &str) -> D
     let Some(upgrade) = config.permanent_upgrade(id) else {
         return Dec::ZERO;
     };
-    let level = state
-        .civilization
-        .permanent
-        .get(id)
-        .copied()
-        .unwrap_or(0);
+    let level = state.civilization.permanent.get(id).copied().unwrap_or(0);
     config.permanent_cost(upgrade, level)
 }
 
@@ -624,11 +608,7 @@ mod tests {
         assert_eq!(civ.level_for(Dec::ZERO).level, 1);
         state.civilization.lifetime_revenue = Dec::from_u64(2_500);
         assert_eq!(civ.level_for(state.civilization.lifetime_revenue).level, 2);
-        assert_eq!(
-            refresh_level(&mut state, civ),
-            Some(2),
-            "等级变化应被报告"
-        );
+        assert_eq!(refresh_level(&mut state, civ), Some(2), "等级变化应被报告");
     }
 
     #[test]
@@ -648,7 +628,14 @@ mod tests {
         state.set_amount("steel", Dec::from_u64(100));
         state.money = Dec::from_u64(9_999);
 
-        let receipt = execute(&mut state, config.civilization(), &calendar(&config), "reorg", &[]).expect("execute");
+        let receipt = execute(
+            &mut state,
+            config.civilization(),
+            &calendar(&config),
+            "reorg",
+            &[],
+        )
+        .expect("execute");
         assert!(receipt.reward > Dec::ZERO);
         assert_eq!(state.money, Dec::from_u64(STARTING_MONEY));
         assert_eq!(state.amount("steel"), Dec::ZERO);
@@ -679,7 +666,14 @@ mod tests {
         let (mut state, config) = setup();
         state.civilization.lifetime_revenue = Dec::from_u64(100_000);
         state.civilization.peak_era = 3;
-        execute(&mut state, config.civilization(), &calendar(&config), "cosmos", &[]).expect("execute");
+        execute(
+            &mut state,
+            config.civilization(),
+            &calendar(&config),
+            "cosmos",
+            &[],
+        )
+        .expect("execute");
         assert_eq!(state.civilization.lifetime_revenue, Dec::ZERO);
         assert_eq!(state.civilization.peak_era, 3, "峰值时代应保留");
     }
@@ -693,7 +687,11 @@ mod tests {
             config.civilization(),
             &calendar(&config),
             "reorg",
-            &["steam_core".into(), "grid_master".into(), "trade_route".into()],
+            &[
+                "steam_core".into(),
+                "grid_master".into(),
+                "trade_route".into(),
+            ],
         )
         .unwrap_err();
         assert_eq!(err.code, "E_INVALID");

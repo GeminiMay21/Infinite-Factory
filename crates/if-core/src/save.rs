@@ -230,13 +230,19 @@ impl fmt::Display for SaveError {
                 write!(f, "信封格式 v{found} 不受支持（本程序支持 v{supported}）")
             }
             Self::LengthMismatch { declared, actual } => {
-                write!(f, "存档长度不一致：头部声明 {declared} 字节，实际 {actual} 字节")
+                write!(
+                    f,
+                    "存档长度不一致：头部声明 {declared} 字节，实际 {actual} 字节"
+                )
             }
             Self::PayloadTooLarge { len } => {
                 write!(f, "存档载荷异常大（{len} 字节），拒绝加载")
             }
             Self::ChecksumMismatch { expected, actual } => {
-                write!(f, "校验和不匹配（期望 {expected:016x}，实际 {actual:016x}）")
+                write!(
+                    f,
+                    "校验和不匹配（期望 {expected:016x}，实际 {actual:016x}）"
+                )
             }
             Self::SchemaTooNew { found, supported } => write!(
                 f,
@@ -294,20 +300,16 @@ pub struct LoadedSave {
 
 /// 把状态编码成完整文件字节。
 pub fn encode(state: &GameState, options: EncodeOptions) -> Result<Vec<u8>, SaveError> {
-    let payload =
-        serde_json::to_vec(state).map_err(|error| SaveError::Corrupt {
-            message: error.to_string(),
-        })?;
+    let payload = serde_json::to_vec(state).map_err(|error| SaveError::Corrupt {
+        message: error.to_string(),
+    })?;
 
     if payload.len() > MAX_PAYLOAD_BYTES {
-        return Err(SaveError::PayloadTooLarge {
-            len: payload.len(),
-        });
+        return Err(SaveError::PayloadTooLarge { len: payload.len() });
     }
 
-    let payload_len = u32::try_from(payload.len()).map_err(|_| SaveError::PayloadTooLarge {
-        len: payload.len(),
-    })?;
+    let payload_len = u32::try_from(payload.len())
+        .map_err(|_| SaveError::PayloadTooLarge { len: payload.len() })?;
     let checksum = fnv1a64(&payload);
 
     let mut bytes = Vec::with_capacity(HEADER_LEN + payload.len());
@@ -350,6 +352,47 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedSave, SaveError> {
     };
 
     Ok(LoadedSave { header, state })
+}
+
+/// 导出为十六进制文本（用于剪贴板/文件分享）。
+pub fn export_hex(
+    state: &GameState,
+    config_version: u32,
+    saved_at_ms: u64,
+) -> Result<String, SaveError> {
+    let bytes = encode(state, EncodeOptions::current(config_version, saved_at_ms))?;
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(text, "{byte:02x}");
+    }
+    Ok(text)
+}
+
+/// 从十六进制文本导入（自动走迁移链）。
+pub fn import_hex(hex: &str) -> Result<LoadedSave, SaveError> {
+    let trimmed = hex.trim();
+    if trimmed.is_empty() {
+        return Err(SaveError::Corrupt {
+            message: "导入内容为空".to_string(),
+        });
+    }
+    if trimmed.len() % 2 != 0 {
+        return Err(SaveError::Corrupt {
+            message: "十六进制长度必须为偶数".to_string(),
+        });
+    }
+    let mut bytes = Vec::with_capacity(trimmed.len() / 2);
+    for pair in trimmed.as_bytes().chunks(2) {
+        let text = std::str::from_utf8(pair).map_err(|_| SaveError::Corrupt {
+            message: "不是合法的十六进制文本".to_string(),
+        })?;
+        let byte = u8::from_str_radix(text, 16).map_err(|_| SaveError::Corrupt {
+            message: format!("非法十六进制片段：{text}"),
+        })?;
+        bytes.push(byte);
+    }
+    decode(&bytes)
 }
 
 /// 只读信封头（用来在不加载状态的情况下扫描存档列表）。
@@ -584,6 +627,28 @@ mod tests {
     }
 
     #[test]
+    fn export_import_hex_roundtrip() {
+        let state = sample_state();
+        let hex = export_hex(&state, 1, 1_700_000_123_456).expect("export");
+        assert!(hex.chars().all(|ch| ch.is_ascii_hexdigit()));
+        let loaded = import_hex(&hex).expect("import");
+        assert_eq!(loaded.state, state);
+    }
+
+    #[test]
+    fn every_schema_version_migrates_to_current() {
+        for version in 1..=STATE_SCHEMA_VERSION {
+            let payload =
+                serde_json::to_vec(&serde_json::json!({"speed": 1.0, "seed": 1})).unwrap();
+            let state = migrate_and_parse(&payload, version, MIGRATIONS)
+                .unwrap_or_else(|error| panic!("v{version} 迁移失败：{error}"));
+            state
+                .validate()
+                .unwrap_or_else(|error| panic!("v{version} 校验失败：{error}"));
+        }
+    }
+
+    #[test]
     fn roundtrip_preserves_state() {
         let state = sample_state();
         let bytes = encode(&state, options()).expect("encode");
@@ -614,10 +679,7 @@ mod tests {
 
     #[test]
     fn rejects_short_buffer() {
-        assert_eq!(
-            decode(&[0u8; 10]),
-            Err(SaveError::TooShort { len: 10 })
-        );
+        assert_eq!(decode(&[0u8; 10]), Err(SaveError::TooShort { len: 10 }));
     }
 
     #[test]
@@ -694,7 +756,10 @@ mod tests {
         let mut state = sample_state();
         state.created_at_ms = u64::MAX;
         let bytes = encode(&state, options()).expect("encode");
-        assert_eq!(decode(&bytes), Err(SaveError::InvalidState("时间戳超出范围")));
+        assert_eq!(
+            decode(&bytes),
+            Err(SaveError::InvalidState("时间戳超出范围"))
+        );
     }
 
     #[test]

@@ -103,7 +103,8 @@ pub fn analyze_with(state: &GameState, defs: &GameDefs, solution: &Solution) -> 
     }
 
     // 3. 仓储满载。
-    for resource in defs.resources() {        let capacity = defs.capacity(&resource.id);
+    for resource in defs.resources() {
+        let capacity = defs.capacity(&resource.id);
         if capacity.is_zero() {
             continue;
         }
@@ -111,7 +112,11 @@ pub fn analyze_with(state: &GameState, defs: &GameDefs, solution: &Solution) -> 
             alerts.push(Alert::warn(
                 format!("storage:{}", resource.id),
                 "storage",
-                format!("{}已满（上限 {}），上游已停产", resource.name, capacity.format()),
+                format!(
+                    "{}已满（上限 {}），上游已停产",
+                    resource.name,
+                    capacity.format()
+                ),
             ));
         }
     }

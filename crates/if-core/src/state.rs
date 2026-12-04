@@ -698,7 +698,9 @@ impl GameState {
             if rule.id.trim().is_empty() || rule.resource.trim().is_empty() {
                 return Err("自动化规则缺少 id 或资源");
             }
-            if rule.threshold < Dec::ZERO || !rule.cooldown_sec.is_finite() || rule.cooldown_sec < 0.0
+            if rule.threshold < Dec::ZERO
+                || !rule.cooldown_sec.is_finite()
+                || rule.cooldown_sec < 0.0
             {
                 return Err("自动化规则阈值/冷却非法");
             }

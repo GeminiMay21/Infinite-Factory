@@ -247,7 +247,11 @@ impl TechTree {
     /// 前置是否全部已研究。
     pub fn prerequisites_met(&self, researched: &BTreeSet<String>, id: &str) -> bool {
         self.node(id)
-            .map(|node| node.requires.iter().all(|require| researched.contains(require)))
+            .map(|node| {
+                node.requires
+                    .iter()
+                    .all(|require| researched.contains(require))
+            })
             .unwrap_or(false)
     }
 
@@ -474,7 +478,9 @@ mod tests {
         enqueue(&mut state, config.techs(), "std_jigs").expect("enqueue");
         assert!(state.money < before);
         assert_eq!(
-            enqueue(&mut state, config.techs(), "std_jigs").unwrap_err().code,
+            enqueue(&mut state, config.techs(), "std_jigs")
+                .unwrap_err()
+                .code,
             "E_INVALID"
         );
     }

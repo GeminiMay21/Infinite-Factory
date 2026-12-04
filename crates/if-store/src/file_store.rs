@@ -147,17 +147,13 @@ impl FileStore {
 
     /// 当前存档路径。
     pub fn save_path(&self) -> PathBuf {
-        self.root.join(format!(
-            "{SLOT_FILE_PREFIX}{}.{SAVE_EXTENSION}",
-            self.slot
-        ))
+        self.root
+            .join(format!("{SLOT_FILE_PREFIX}{}.{SAVE_EXTENSION}", self.slot))
     }
 
     fn temp_path(&self) -> PathBuf {
-        self.root.join(format!(
-            "{SLOT_FILE_PREFIX}{}.{TEMP_EXTENSION}",
-            self.slot
-        ))
+        self.root
+            .join(format!("{SLOT_FILE_PREFIX}{}.{TEMP_EXTENSION}", self.slot))
     }
 
     fn backup_dir(&self) -> PathBuf {
@@ -196,9 +192,8 @@ impl FileStore {
                 recovery: None,
             }),
             Err(primary_error) => {
-                let mut tried = 0usize;
-                for backup in self.backups_newest_first()? {
-                    tried += 1;
+                for (index, backup) in self.backups_newest_first()?.into_iter().enumerate() {
+                    let tried = index + 1;
                     let Ok(bytes) = read_bytes(&backup) else {
                         continue;
                     };
@@ -347,7 +342,8 @@ fn backup_timestamp(path: &Path) -> u64 {
 
 fn write_and_sync(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     let mut file = File::create(path).map_err(|error| io_error(path, error))?;
-    file.write_all(bytes).map_err(|error| io_error(path, error))?;
+    file.write_all(bytes)
+        .map_err(|error| io_error(path, error))?;
     // 不 fsync 的话，"rename 成功但数据还在页缓存"时断电会得到空文件。
     file.sync_all().map_err(|error| io_error(path, error))?;
     Ok(())

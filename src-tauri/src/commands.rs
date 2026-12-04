@@ -224,6 +224,18 @@ pub async fn archive_page(
     Ok(state.0.archive_page(offset, limit))
 }
 
+/// 导出存档为十六进制文本。
+#[tauri::command]
+pub async fn save_export(state: State<'_, SharedEngine>) -> Result<String, String> {
+    state.0.export_save()
+}
+
+/// 从十六进制文本导入存档。
+#[tauri::command]
+pub async fn save_import(state: State<'_, SharedEngine>, hex: String) -> Result<Ack, String> {
+    Ok(state.0.import_save(&hex))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

@@ -173,10 +173,7 @@ fn autosave_fires_on_interval_and_on_shutdown() {
     let handle = Engine::start(EngineConfig::fast(), session);
 
     sleep(Duration::from_millis(220));
-    assert!(
-        !sink.reasons().is_empty(),
-        "自动存档应按 50ms 间隔触发"
-    );
+    assert!(!sink.reasons().is_empty(), "自动存档应按 50ms 间隔触发");
     assert!(handle.snapshot().save.writes > 0, "快照应反映存档状态");
 
     handle.shutdown();
@@ -338,6 +335,26 @@ fn region_unlock_command_works() {
 
     let locked = handle.unlock_region("planet");
     assert!(!locked.ok);
+
+    handle.shutdown();
+}
+
+#[test]
+fn save_export_and_import_roundtrip() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let mut state = GameState::starter(config.defs(), 1_000, 1);
+    state.money = Dec::from_u64(4_321);
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    let hex = handle.export_save().expect("export");
+    assert!(hex.len() > 100, "导出内容过短");
+
+    let ack = handle.import_save(&hex);
+    assert!(ack.ok, "{ack:?}");
+
+    sleep(Duration::from_millis(80));
+    let snapshot = handle.snapshot();
+    assert_eq!(snapshot.money.replace(',', ""), "4321");
 
     handle.shutdown();
 }
