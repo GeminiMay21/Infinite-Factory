@@ -3,9 +3,10 @@
 一款 **Windows 桌面端、长期运行、工业文明进化型挂机增量游戏**。
 玩家从一座简陋的小工厂起步，用游戏时间走过数百上千年，把单厂扩张为跨星球的工业网络。
 
-> 当前状态：**P8 完成（0.1.0 可玩闭环）**。**189 个自动化测试全绿**，`fmt` / `clippy -D warnings` /
-> `typecheck` / `build` 全部通过；**NSIS 安装包已生成**（`target/release/bundle/nsis/`）。
-> 本机 WebView2 渲染进程崩溃导致窗口无法显示，引擎/托盘/存档/打包不受影响，详见
+> 当前状态：**P8 完成（0.1.0 可玩闭环），已在本机真机运行验证**。**189 个自动化测试全绿**，
+> `fmt` / `clippy -D warnings` / `typecheck` / `build` 全部通过；NSIS 安装包已生成。
+> 本机曾出现的 WebView2 崩溃已定位为**工作区目录 ACL 拒绝 AppContainer 读取**，
+> 用 `scripts/run.ps1` 从 `%LOCALAPPDATA%` 启动即可正常运行；详见
 > [运行环境问题](docs/运行环境问题.md) 与 [最终交付报告](docs/最终交付报告.md)。
 > 已有：独立引擎线程、配置化日历、版本化存档、离线生产结算、四级产业链、电力约束、
 > 比例分配、瓶颈告警、生产链图、市场与价格衰减、科技树与乘区、自动化规则、
@@ -45,38 +46,44 @@
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| Rust | 1.100+ | 默认 `stable-x86_64-pc-windows-msvc`（已写入 `rust-toolchain.toml`） |
-| Visual Studio Build Tools | 2022+ | 勾选「使用 C++ 的桌面开发」：提供 `link.exe`、`rc.exe` 与 Windows SDK |
+| Rust | 1.82+ | `stable-x86_64-pc-windows-gnu`（已写入 `rust-toolchain.toml`，含 rustfmt/clippy） |
+| MinGW-w64 | WinLibs 16+ | `winget install BrechtSanders.WinLibs.POSIX.UCRT`；提供 `gcc` / `windres` / `dlltool` |
+| WebView2 Runtime | 109+ | 系统自带或安装器引导；GNU 构建使用动态 `assets/WebView2Loader.dll` |
 | Node.js | 24+ | |
 | pnpm | 10+ | 可用 `corepack`；仓库已声明 `packageManager: pnpm@10.33.4` |
 
-> **工具链已于 2026-12-04 切回 MSVC。** MSVC 自带链接器与 `rc.exe`（资源编译），
-> 不再需要 MSYS2 / mingw64。`scripts/env.ps1` 会自动检测并校验 MSVC 安装。
+> **工具链使用 GNU + WinLibs**（2026-12-05 切换）：链接器与资源编译器来自 MinGW，
+> WebView2 走动态加载器。`scripts/env.ps1` 会自动定位 WinLibs 并注入 PATH。
 >
-> 如仍想用 GNU 工具链：改 `rust-toolchain.toml` 为 `stable-x86_64-pc-windows-gnu`，
-> 安装 MSYS2 mingw64（提供 `gcc` / `as` / `windres` / `dlltool`），再用 `env.ps1 -Gnu`。
+> **重要**：本仓库所在目录的 ACL 未授予 AppContainer 读取权限，直接运行
+> `target\debug\infinite-factory.exe` 会触发 WebView2 `拒绝访问 / 0x80000003`。
+> 请使用 `scripts/run.ps1`（复制到 `%LOCALAPPDATA%` 再启动），或运行 NSIS 安装包。
+> 详见 [运行环境问题](docs/运行环境问题.md)。
 
 ## 快速开始
 
 ```powershell
-corepack pnpm install           # 前端依赖（无需全局安装 pnpm）
-. .\scripts\env.ps1             # 校验 MSVC，并把工具链注入当前会话 PATH
-corepack pnpm tauri dev         # 开发模式（或 .\scripts\dev.ps1）
+corepack pnpm install
+# 构建并从 %LOCALAPPDATA%\InfiniteFactory\run 启动（自动定位 MinGW、复制 WebView2Loader.dll）
+powershell -ExecutionPolicy Bypass -File .\scripts\run.ps1
+# release：
+powershell -ExecutionPolicy Bypass -File .\scripts\run.ps1 -Release
 ```
 
-调试时可以把玩家数据目录指到仓库内，避免污染 `%APPDATA%`：
+> 不要在当前工作区直接 `pnpm tauri dev`：它从 `target\debug` 启动，会踩到 ACL 问题。
+> `run.ps1` 就是本仓库的官方运行入口。
+
+自定义数据目录：
 
 ```powershell
-$env:IF_DATA_DIR = "E:\Pandorabox\Infinite-Factory\target\dev-data"
-corepack pnpm tauri dev
+powershell -ExecutionPolicy Bypass -File .\scripts\run.ps1 -DataDir "E:\if-data"
 ```
 
-构建可发布的程序 / 安装包：
+构建安装包：
 
 ```powershell
-corepack pnpm build                                 # 先产出 dist/
-corepack pnpm tauri build                           # NSIS 安装包
-cargo build --release --features custom-protocol    # 或只出 exe
+corepack pnpm build
+corepack pnpm tauri build     # GNU + NSIS；安装到 %LOCALAPPDATA%，不受工作区 ACL 影响
 ```
 
 平衡模拟（发布前回归）：
@@ -86,7 +93,7 @@ cargo run -p if-sim -- --days 30
 ```
 
 > `custom-protocol` 不能省：Tauri 2 用它区分「加载 devUrl」与「内嵌 dist」。
-> 用 `pnpm tauri build` 时 CLI 会自动加；直接 `cargo build` 必须手动加。
+> `run.ps1` 与 `pnpm tauri build` 都会自动带上；手动 `cargo build` 需要显式加。
 
 质量门禁（提交前必须全绿）：
 
@@ -102,11 +109,11 @@ cargo run -p if-sim -- --days 30
 
 | 现象 | 处理 |
 |---|---|
-| `link.exe not found` | 确认 VS Build Tools 勾选了「使用 C++ 的桌面开发」，然后重开终端 |
-| `rc.exe not found` | 缺少 Windows SDK：在 VS Installer 里补装「Windows 10/11 SDK」 |
-| `pnpm` 不在 PATH | `. .\scripts\env.ps1`（注入全局 bin），或直接用 `corepack pnpm` |
-| 窗口白屏 | 开发模式需要 `pnpm dev` 在 1420 端口；发布构建需要先 `pnpm build` 且带 `custom-protocol` |
-| 启动即崩、`拒绝访问 (os error 5)` | **UAC 必须启用**：WebView2 不支持在管理员完整性级别运行。检查 `EnableLUA=1`，改完需重启 |
+| `gcc` / `windres` / `dlltool` not found | 安装 WinLibs：`winget install BrechtSanders.WinLibs.POSIX.UCRT`，再重开终端或执行 `scripts/env.ps1` |
+| `link.exe not found` | 本项目已切 GNU，不需要 MSVC；检查 `rust-toolchain.toml` 是否为 `windows-gnu` |
+| `pnpm` 不在 PATH | 直接用 `corepack pnpm`，或运行 `scripts/env.ps1` |
+| 窗口白屏 / `0x80000003` / `拒绝访问 (os error 5)` | **不要在工作区内直接运行 exe**：用 `scripts/run.ps1` 或安装包；根因与证据见 [运行环境问题](docs/运行环境问题.md) |
+| `pnpm tauri dev` 起不来 | 同上（dev exe 位于工作区 `target\debug`）；用 `run.ps1` 运行 |
 
 ## 项目结构
 

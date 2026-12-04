@@ -1,0 +1,3 @@
+[target.x86_64-pc-windows-gnu]
+# 静态链接 MinGW 运行时，发布包只保留 WebView2Loader.dll，不依赖 libgcc/libwinpthread。
+rustflags = ["-C", "target-feature=+crt-static"]

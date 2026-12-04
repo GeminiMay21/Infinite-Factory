@@ -1,52 +1,59 @@
-# 工具链注入。
+﻿# 工具链注入（GNU / MinGW-w64）。
 #
-# 默认走 MSVC：需要 Visual Studio Build Tools（含 MSVC v143+ 与 Windows SDK）。
-# 只有在显式切换到 GNU 工具链时才需要 MSYS2 的 mingw64（gcc / windres / dlltool）。
+# 本项目默认使用 `stable-x86_64-pc-windows-gnu`：
+#   - gcc / windres / dlltool 由 WinLibs（winget 安装）或 MSYS2 提供；
+#   - WebView2 使用动态 `WebView2Loader.dll`（见 assets/）。
 #
 # 用法：
-#   . .\scripts\env.ps1            # 按当前 rustup 工具链自动选择
-#   . .\scripts\env.ps1 -Gnu       # 强制注入 MSYS2（使用 gnu 工具链时）
+#   . .\scripts\env.ps1
+#   . .\scripts\env.ps1 -MingwBin "C:\msys64\mingw64\bin"
 param(
-    [switch]$Gnu,
-    [string]$MingwBin = $(if ($env:IF_MINGW_BIN) { $env:IF_MINGW_BIN } else { "C:\msys64\mingw64\bin" })
+    [string]$MingwBin = $env:IF_MINGW_BIN
 )
 
-$active = (& rustup show active-toolchain 2>$null) -split '\s+' | Select-Object -First 1
-$useMingw = $Gnu -or ($active -like "*windows-gnu*")
+$ErrorActionPreference = "Stop"
 
-# 把 npm 全局 bin 注入 PATH，让 pnpm / tauri CLI 可直接调用。
-$npmPrefix = (& npm config get prefix 2>$null)
-if ($npmPrefix -and (Test-Path (Join-Path $npmPrefix "pnpm.cmd")) -and (($env:PATH -split ';') -notcontains $npmPrefix)) {
-    $env:PATH = "$npmPrefix;$env:PATH"
-}
+function Find-MingwBin {
+    param([string]$Explicit)
 
-if (-not $useMingw) {
-    # MSVC：rustc 会自动通过注册表/vswhere 找 link.exe，这里只做可读性检查。
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-    $vsPath = $null
-    if (Test-Path $vswhere) {
-        $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
-    }
-    if (-not $vsPath) {
-        throw "未检测到 MSVC 生成工具。请安装 Visual Studio Build Tools 2022+，勾选「使用 C++ 的桌面开发」（MSVC 与 Windows SDK）。"
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($Explicit) { $candidates.Add($Explicit) }
+
+    $packages = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
+    if (Test-Path $packages) {
+        Get-ChildItem $packages -Directory -Filter "BrechtSanders.WinLibs*" -ErrorAction SilentlyContinue |
+            ForEach-Object { $candidates.Add((Join-Path $_.FullName "mingw64\bin")) }
     }
 
-    $link = Get-ChildItem (Join-Path $vsPath "VC\Tools\MSVC") -Recurse -Filter "link.exe" -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if (-not $link) {
-        throw "找到 Visual Studio 但缺少链接器 link.exe：$vsPath"
+    foreach ($path in @("C:\msys64\mingw64\bin", "C:\msys2\mingw64\bin", "C:\mingw64\bin", "C:\w64devkit\bin")) {
+        $candidates.Add($path)
     }
-    Write-Verbose "MSVC ready: $vsPath (link: $($link.FullName))"
-    return
+
+    foreach ($candidate in $candidates) {
+        if ((Test-Path (Join-Path $candidate "gcc.exe")) -and
+            (Test-Path (Join-Path $candidate "windres.exe")) -and
+            (Test-Path (Join-Path $candidate "dlltool.exe"))) {
+            return (Resolve-Path $candidate).Path
+        }
+    }
+    throw "未找到 MinGW-w64（需要 gcc/windres/dlltool）。请先运行：winget install BrechtSanders.WinLibs.POSIX.UCRT"
 }
 
-if (-not (Test-Path (Join-Path $MingwBin "gcc.exe"))) {
-    throw "使用 GNU 工具链需要 MSYS2 mingw64（$MingwBin\gcc.exe）。请安装 MSYS2，或用 IF_MINGW_BIN 指定路径。"
+$mingw = Find-MingwBin -Explicit $MingwBin
+if (($env:PATH -split ';') -notcontains $mingw) {
+    $env:PATH = "$mingw;$env:PATH"
+}
+$env:IF_MINGW_BIN = $mingw
+
+if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+    throw "MinGW 已定位但 gcc 不可用：$mingw"
 }
 
-if (($env:PATH -split ';') -notcontains $MingwBin) {
-    $env:PATH = "$MingwBin;$env:PATH"
+# 校验 rustup 的 GNU 工具链与组件。
+$toolchains = ((& rustup toolchain list 2>$null) -join "`n")
+if ($toolchains -notmatch "stable-x86_64-pc-windows-gnu") {
+    throw "未安装 GNU Rust 工具链。请运行：rustup toolchain install stable-x86_64-pc-windows-gnu"
 }
 
-$gcc = & (Join-Path $MingwBin "gcc.exe") -dumpversion
-Write-Verbose "MSYS2 mingw64 ready (gcc $gcc): $MingwBin"
+Write-Host "MinGW ready: $mingw" -ForegroundColor DarkGray
+Write-Host "Rust toolchain: stable-x86_64-pc-windows-gnu" -ForegroundColor DarkGray

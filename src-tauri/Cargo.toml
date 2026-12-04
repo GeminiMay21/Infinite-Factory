@@ -22,7 +22,7 @@ tauri-build = { version = "2.7.6", features = [] }
 [dependencies]
 # 版本说明：原计划锁定 2.13.0，但当前构建机完全离线，本地 crate 缓存只到 2.12.7。
 # 2.12.x 与 2.13 在托盘/窗口/命令 API 上无破坏性差异；恢复联网后可改回 2.13.0 并重建锁文件。
-tauri = { version = "2.12.7", features = ["tray-icon"] }
+tauri = { version = "=2.12.5", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2.5.5"
 serde = { workspace = true }
 if-core = { path = "../crates/if-core" }

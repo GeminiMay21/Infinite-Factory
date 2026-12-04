@@ -65,12 +65,7 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
-            let report = boot(app.handle())?;
-            app.manage(report);
-
-            // 窗口在 setup 里创建（而不是写在 tauri.conf.json 的 windows 里）：
-            // 某些环境下 Tauri 内部 setup 阶段创建 WebView2 会失败，而这里创建
-            // 与已验证可用的 gmtool 做法一致；失败也不拖垮引擎，托盘仍可用。
+            // 先建窗口、再启动引擎与托盘：WebView2 初始化必须在引擎线程/托盘之前完成。
             match tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
@@ -83,10 +78,19 @@ pub fn run() {
             .build()
             {
                 Ok(_) => log("主窗口已创建"),
-                Err(error) => log(format!("主窗口创建失败（引擎继续后台运行）：{error}")),
+                Err(error) => log(format!("主窗口创建失败：{error}")),
             }
 
+            let report = boot(app.handle())?;
+            app.manage(report);
             log("应用已启动：引擎线程独立于窗口运行");
+
+            // 托盘与看门狗放在窗口之后启动，避免 Shell_NotifyIcon 影响 WebView2 初始化。
+            if let Err(error) = tray::create(app.handle()) {
+                log(format!("系统托盘创建失败：{error}"));
+            }
+            spawn_watchdog(app.handle());
+
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -278,9 +282,9 @@ fn boot(app: &tauri::AppHandle) -> Result<BootReport, Box<dyn Error>> {
     app.manage(SharedEngine(engine));
     app.manage(SharedStore(store_thread));
 
-    // 5. 托盘与看门狗。
-    tray::create(app)?;
-    spawn_watchdog(app);
+    // 5. 托盘与看门狗在窗口创建之后启动（见 setup）：先建 WebView2 再挂托盘，
+    // 避免托盘消息窗口影响 WebView2 初始化。
+    let _ = app;
 
     Ok(BootReport {
         data_dir: data_dir.display().to_string(),
