@@ -12,12 +12,86 @@ use crate::{
     analysis::{self, Alert, ChainGraph},
     calendar::Calendar,
     defs::GameDefs,
+    market,
     num::Dec,
     offline::OfflineReport,
     production,
     save::{SaveStatus, STATE_SCHEMA_VERSION},
     state::GameState,
+    technology::{self, EffectKind, TechTree},
 };
+
+/// 一条可研究科技。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TechOptionView {
+    pub id: String,
+    pub name: String,
+    pub branch: String,
+    pub tier: u32,
+    pub cost: String,
+    pub time_sec: f64,
+    pub effects: Vec<String>,
+    pub affordable: bool,
+}
+
+/// 正在研究的科技。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveResearchView {
+    pub id: String,
+    pub name: String,
+    /// 0..1。
+    pub progress: f64,
+    pub time_sec: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResearchView {
+    pub researched: u32,
+    pub total: u32,
+    pub active: Option<ActiveResearchView>,
+    pub queue: Vec<String>,
+    pub available: Vec<TechOptionView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketRowView {
+    pub res: String,
+    pub name: String,
+    pub price: String,
+    pub sold: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleView {
+    pub id: String,
+    pub resource: String,
+    pub threshold: String,
+    pub cooldown_sec: f64,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionView {
+    pub at_sec: f64,
+    pub rule_id: String,
+    pub resource: String,
+    pub amount: String,
+    pub total: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationView {
+    pub enabled: bool,
+    pub rules: Vec<RuleView>,
+    pub actions: Vec<ActionView>,
+}
 
 /// 引擎启动、尚未发布第一帧时用的占位快照（rev = 0）。
 pub const INITIAL_ERA: &str = "工业纪元";
@@ -94,6 +168,12 @@ pub struct Snapshot {
     pub alerts: Vec<Alert>,
     /// 生产链图（资源节点 + 配方节点 + 流量边）。
     pub chain: ChainGraph,
+    /// 科技研究状态。
+    pub research: ResearchView,
+    /// 市场单价与累计卖出。
+    pub market: Vec<MarketRowView>,
+    /// 自动化规则与最近动作。
+    pub automation: AutomationView,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -147,6 +227,19 @@ impl Snapshot {
                 nodes: Vec::new(),
                 edges: Vec::new(),
             },
+            research: ResearchView {
+                researched: 0,
+                total: 0,
+                active: None,
+                queue: Vec::new(),
+                available: Vec::new(),
+            },
+            market: Vec::new(),
+            automation: AutomationView {
+                enabled: false,
+                rules: Vec::new(),
+                actions: Vec::new(),
+            },
             uptime_sec: 0.0,
             tick_interval_ms: 0,
             engine_thread: String::from("if-engine"),
@@ -161,6 +254,7 @@ impl Snapshot {
         state: &GameState,
         calendar: &Calendar,
         defs: &GameDefs,
+        techs: &TechTree,
         meta: SnapshotMeta<'_>,
     ) -> Self {
         let date = calendar.date_at(state.game_seconds);
@@ -169,6 +263,96 @@ impl Snapshot {
         let net = production::net_rates(defs, &solution.rates);
         let alerts = analysis::analyze_with(state, defs, &solution);
         let chain = analysis::chain_graph(state, defs, &solution);
+
+        let active = state.research.queue.first().and_then(|id| {
+            techs.node(id).map(|node| ActiveResearchView {
+                id: node.id.clone(),
+                name: node.name.clone(),
+                progress: technology::progress_ratio(state, techs).unwrap_or(0.0),
+                time_sec: node.time_sec,
+            })
+        });
+        let available = technology::available(techs, state)
+            .into_iter()
+            .map(|node| TechOptionView {
+                id: node.id.clone(),
+                name: node.name.clone(),
+                branch: node.branch.clone(),
+                tier: node.tier,
+                cost: node.cost.format(),
+                time_sec: node.time_sec,
+                effects: node
+                    .effects
+                    .iter()
+                    .map(|effect| {
+                        let label = match effect.kind {
+                            EffectKind::Production => "产能",
+                            EffectKind::Energy => "发电",
+                            EffectKind::Market => "售价",
+                            EffectKind::Cost => "成本",
+                        };
+                        format!("{label} {:+.0}%", effect.value * 100.0)
+                    })
+                    .collect(),
+                affordable: state.money >= node.cost,
+            })
+            .collect();
+        let research = ResearchView {
+            researched: state.research.researched.len() as u32,
+            total: techs.nodes().len() as u32,
+            active,
+            queue: state.research.queue.clone(),
+            available,
+        };
+
+        let market_rows = defs
+            .resources()
+            .iter()
+            .map(|resource| MarketRowView {
+                res: resource.id.clone(),
+                name: resource.name.clone(),
+                price: market::unit_price(defs, state, &resource.id)
+                    .map(|price| price.format())
+                    .unwrap_or_else(|_| "—".to_string()),
+                sold: state
+                    .market
+                    .sold
+                    .get(&resource.id)
+                    .copied()
+                    .unwrap_or(Dec::ZERO)
+                    .format(),
+            })
+            .collect();
+
+        let automation = AutomationView {
+            enabled: state.automation.enabled,
+            rules: state
+                .automation
+                .rules
+                .iter()
+                .map(|rule| RuleView {
+                    id: rule.id.clone(),
+                    resource: rule.resource.clone(),
+                    threshold: rule.threshold.format(),
+                    cooldown_sec: rule.cooldown_sec,
+                    enabled: rule.enabled,
+                })
+                .collect(),
+            actions: state
+                .automation
+                .log
+                .iter()
+                .rev()
+                .take(10)
+                .map(|action| ActionView {
+                    at_sec: action.at_sec,
+                    rule_id: action.rule_id.clone(),
+                    resource: action.resource.clone(),
+                    amount: action.amount.format(),
+                    total: action.total.format(),
+                })
+                .collect(),
+        };
 
         let resources = defs
             .resources()
@@ -224,14 +408,14 @@ impl Snapshot {
                     count,
                     enabled,
                     output_per_sec: output_per_sec.format(),
-                    build_cost: format_cost(defs, &production::build_cost(def, count)),
+                    build_cost: format_cost(defs, &production::build_cost(def, count, state.modifiers.cost_multiplier())),
                     upgrade_cost: if current.is_some() && level < def.max_level {
-                        format_cost(defs, &production::upgrade_cost(def, level))
+                        format_cost(defs, &production::upgrade_cost(def, level, state.modifiers.cost_multiplier()))
                     } else if current.is_some() {
                         "已满级".to_string()
                     } else {
                         // 未建造时展示"建造后升级"的参考成本。
-                        format_cost(defs, &production::upgrade_cost(def, 1))
+                        format_cost(defs, &production::upgrade_cost(def, 1, state.modifiers.cost_multiplier()))
                     },
                     max_level: def.max_level,
                     max_count: def.max_count,
@@ -260,6 +444,9 @@ impl Snapshot {
             buildings,
             alerts,
             chain,
+            research,
+            market: market_rows,
+            automation,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),
@@ -308,6 +495,7 @@ mod tests {
             &state,
             &calendar,
             config.defs(),
+            config.techs(),
             SnapshotMeta {
                 rev: 7,
                 uptime_sec: 1.5,

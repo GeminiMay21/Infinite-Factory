@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
+import Automation from "./views/Automation.vue";
 import Dashboard from "./views/Dashboard.vue";
+import Market from "./views/Market.vue";
 import Production from "./views/Production.vue";
+import Research from "./views/Research.vue";
 import { useEngineStore } from "./stores/engine";
 
 const engine = useEngineStore();
 
-/** 单页内视图切换：离线环境装不上 vue-router，P3 先用最简单的两页切换。 */
-const view = ref<"dashboard" | "production">("dashboard");
+/** 单页内视图切换：离线环境装不上 vue-router，先用最简单的多页切换。 */
+type ViewKey = "dashboard" | "production" | "research" | "market" | "automation";
+const view = ref<ViewKey>("dashboard");
 
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | null = null;
@@ -107,15 +111,42 @@ const statusClass = computed(() => ({
           <span>生产链</span>
           <small>Production</small>
         </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'research' }"
+          type="button"
+          @click="view = 'research'"
+        >
+          <span>科技</span>
+          <small>Research</small>
+        </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'market' }"
+          type="button"
+          @click="view = 'market'"
+        >
+          <span>市场</span>
+          <small>Market</small>
+        </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'automation' }"
+          type="button"
+          @click="view = 'automation'"
+        >
+          <span>自动化</span>
+          <small>Automation</small>
+        </button>
         <p class="rail-note">
-          科技 / 市场 / 文明 / 档案等页面，按计划 P4–P7 接入真实数据后逐个开放。
+          文明 / 区域 / 档案等页面，按计划 P5–P7 接入真实数据后逐个开放。
         </p>
       </nav>
 
       <div class="rail-foot">
         <span class="dot" :class="{ 'dot--live': engine.connected }" />
         <span class="mono">{{ engine.status?.engineThread ?? "if-engine" }}</span>
-        <span class="rail-version">v0.1.0 · P3</span>
+        <span class="rail-version">v0.1.0 · P4</span>
       </div>
     </aside>
 
@@ -154,7 +185,10 @@ const statusClass = computed(() => ({
 
       <main class="content">
         <Dashboard v-if="view === 'dashboard'" />
-        <Production v-else />
+        <Production v-else-if="view === 'production'" />
+        <Research v-else-if="view === 'research'" />
+        <Market v-else-if="view === 'market'" />
+        <Automation v-else />
       </main>
     </div>
   </div>

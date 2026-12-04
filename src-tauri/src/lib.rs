@@ -65,9 +65,27 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
-            eprintln!("[boot] setup 开始");
             let report = boot(app.handle())?;
             app.manage(report);
+
+            // 窗口在 setup 里创建（而不是写在 tauri.conf.json 的 windows 里）：
+            // 某些环境下 Tauri 内部 setup 阶段创建 WebView2 会失败，而这里创建
+            // 与已验证可用的 gmtool 做法一致；失败也不拖垮引擎，托盘仍可用。
+            match tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Infinite Factory ｜ 无限工厂")
+            .inner_size(1440.0, 900.0)
+            .min_inner_size(1100.0, 700.0)
+            .center()
+            .build()
+            {
+                Ok(_) => log("主窗口已创建"),
+                Err(error) => log(format!("主窗口创建失败（引擎继续后台运行）：{error}")),
+            }
+
             log("应用已启动：引擎线程独立于窗口运行");
             Ok(())
         })
@@ -94,6 +112,11 @@ pub fn run() {
             commands::building_upgrade,
             commands::building_toggle,
             commands::market_sell,
+            commands::research_enqueue,
+            commands::research_cancel,
+            commands::automation_upsert,
+            commands::automation_delete,
+            commands::automation_toggle,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,

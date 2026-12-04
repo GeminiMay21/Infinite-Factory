@@ -89,6 +89,31 @@ pub enum EngineCommand {
         amount: Option<crate::num::Dec>,
         reply: Option<Sender<Ack>>,
     },
+    /// 研究入队。
+    ResearchEnqueue {
+        tech_id: String,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 取消队列中的研究。
+    ResearchCancel {
+        tech_id: String,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 新增/更新自动化规则。
+    AutomationUpsert {
+        rule: crate::state::AutomationRule,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 删除自动化规则。
+    AutomationDelete {
+        rule_id: String,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 自动化总开关。
+    AutomationToggle {
+        enabled: bool,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

@@ -27,6 +27,7 @@
 
 pub mod calendar;
 pub mod analysis;
+pub mod automation;
 pub mod command;
 pub mod config;
 pub mod defs;
@@ -38,12 +39,15 @@ pub mod production;
 pub mod save;
 pub mod snapshot;
 pub mod state;
+pub mod technology;
 
 pub use calendar::{Calendar, CalendarDate};
 pub use command::{Ack, EngineCommand};
 pub use config::{Config, ConfigError};
 pub use defs::{Amount, BuildingDef, CostItem, GameDefs, RecipeDef, ResourceDef};
 pub use engine::{Engine, EngineConfig, EngineHandle, EngineSession, MAX_DT_SECONDS};
+pub use automation::AutomationError;
+pub use state::AutomationRule;
 pub use num::Dec;
 pub use offline::{
     catch_up, catch_up_factory, OfflineOutcome, OfflineReport, DEFAULT_OFFLINE_CAP_SECONDS,
@@ -57,3 +61,4 @@ pub use save::{
 };
 pub use snapshot::Snapshot;
 pub use state::{GameState, SPEEDS};
+pub use technology::{progress_ratio, Modifiers, TechTree};

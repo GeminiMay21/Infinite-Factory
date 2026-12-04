@@ -29,6 +29,9 @@ pub struct ResourceDef {
     pub base_value: Dec,
     /// 单资源仓储上限。
     pub capacity: Dec,
+    /// 市场价格衰减尺度：累计卖出该数量后价格减半。缺省取容量的 10%。
+    #[serde(default)]
+    pub market_scale: Option<Dec>,
 }
 
 /// 配方的一项输入/输出。
@@ -601,6 +604,7 @@ mod tests {
             unit: "吨".to_string(),
             base_value: Dec::ONE,
             capacity: Dec::from_u64(1000),
+            market_scale: None,
         }
     }
 

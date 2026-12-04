@@ -7,11 +7,11 @@
 //!
 //! v2 起加入资金、资源库存与生产建筑；P3 起继续加电网与仓储。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{defs::GameDefs, num::Dec};
+use crate::{defs::GameDefs, num::Dec, technology::Modifiers};
 
 /// 允许的时间倍率。锁定集合而不是任意浮点，避免玩家改注册表破坏确定性。
 pub const SPEEDS: [f64; 4] = [1.0, 2.0, 5.0, 10.0];
@@ -71,6 +71,85 @@ fn default_true() -> bool {
     true
 }
 
+/// 研究状态：已研究集合 + 队列 + 当前项进度。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ResearchState {
+    pub researched: BTreeSet<String>,
+    pub queue: Vec<String>,
+    /// 当前队首科技已积累的研究时长（游戏秒）。
+    pub progress_sec: f64,
+}
+
+/// 市场状态：每种资源累计卖出量（用于价格衰减）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MarketState {
+    pub sold: BTreeMap<String, Dec>,
+}
+
+fn default_cooldown() -> f64 {
+    5.0
+}
+
+/// 自动化规则：当资源超过阈值时，把超出部分卖掉。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRule {
+    pub id: String,
+    pub resource: String,
+    pub threshold: Dec,
+    #[serde(default = "default_cooldown")]
+    pub cooldown_sec: f64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// 自动化动作审计日志。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationAction {
+    pub at_sec: f64,
+    pub rule_id: String,
+    pub resource: String,
+    pub amount: Dec,
+    pub total: Dec,
+}
+
+const AUTOMATION_LOG_LIMIT: usize = 30;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutomationState {
+    pub enabled: bool,
+    pub rules: Vec<AutomationRule>,
+    /// 规则 id → 上次触发时的游戏秒。
+    pub last_run: BTreeMap<String, f64>,
+    pub log: Vec<AutomationAction>,
+}
+
+impl Default for AutomationState {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            rules: Vec::new(),
+            last_run: BTreeMap::new(),
+            log: Vec::new(),
+        }
+    }
+}
+
+impl AutomationState {
+    /// 追加一条审计日志，只保留最近 N 条。
+    pub fn record(&mut self, action: AutomationAction) {
+        self.log.push(action);
+        if self.log.len() > AUTOMATION_LOG_LIMIT {
+            let overflow = self.log.len() - AUTOMATION_LOG_LIMIT;
+            self.log.drain(0..overflow);
+        }
+    }
+}
+
 /// 一局游戏的完整状态根。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -110,6 +189,18 @@ pub struct GameState {
 
     /// 下一个建筑实例 id。
     pub next_building_id: u64,
+
+    /// 科技研究状态。
+    pub research: ResearchState,
+
+    /// 市场累计卖出量（价格衰减依据）。
+    pub market: MarketState,
+
+    /// 自动化规则与审计日志。
+    pub automation: AutomationState,
+
+    /// 已研究科技汇总的乘区缓存（读档/研究完成时重算）。
+    pub modifiers: Modifiers,
 }
 
 impl Default for GameState {
@@ -127,6 +218,10 @@ impl Default for GameState {
             inventory: BTreeMap::new(),
             buildings: Vec::new(),
             next_building_id: 1,
+            research: ResearchState::default(),
+            market: MarketState::default(),
+            automation: AutomationState::default(),
+            modifiers: Modifiers::default(),
         }
     }
 }
@@ -147,6 +242,10 @@ impl GameState {
             inventory: BTreeMap::new(),
             buildings: Vec::new(),
             next_building_id: 1,
+            research: ResearchState::default(),
+            market: MarketState::default(),
+            automation: AutomationState::default(),
+            modifiers: Modifiers::default(),
         }
     }
 
@@ -281,6 +380,31 @@ impl GameState {
             self.next_building_id = max_id + 1;
             changed = true;
         }
+        if !self.research.progress_sec.is_finite() || self.research.progress_sec < 0.0 {
+            self.research.progress_sec = 0.0;
+            changed = true;
+        }
+        for sold in self.market.sold.values_mut() {
+            if *sold < Dec::ZERO || !sold.mantissa().is_finite() {
+                *sold = Dec::ZERO;
+                changed = true;
+            }
+        }
+        for rule in &mut self.automation.rules {
+            if rule.threshold < Dec::ZERO {
+                rule.threshold = Dec::ZERO;
+                changed = true;
+            }
+            if !rule.cooldown_sec.is_finite() || rule.cooldown_sec < 0.0 {
+                rule.cooldown_sec = default_cooldown();
+                changed = true;
+            }
+        }
+        if self.automation.log.len() > AUTOMATION_LOG_LIMIT {
+            let overflow = self.automation.log.len() - AUTOMATION_LOG_LIMIT;
+            self.automation.log.drain(0..overflow);
+            changed = true;
+        }
         changed
     }
 
@@ -320,6 +444,42 @@ impl GameState {
             if building.level == 0 || building.count == 0 {
                 return Err("建筑等级或数量为 0");
             }
+        }
+        if !self.research.progress_sec.is_finite() || self.research.progress_sec < 0.0 {
+            return Err("研究进度非法");
+        }
+        if self
+            .research
+            .queue
+            .iter()
+            .chain(self.research.researched.iter())
+            .any(|id| id.trim().is_empty())
+        {
+            return Err("科技 id 为空");
+        }
+        for (res, sold) in &self.market.sold {
+            if res.trim().is_empty() {
+                return Err("市场记录存在空资源 id");
+            }
+            if !sold.mantissa().is_finite() || *sold < Dec::ZERO {
+                return Err("累计卖出量非法");
+            }
+        }
+        for rule in &self.automation.rules {
+            if rule.id.trim().is_empty() || rule.resource.trim().is_empty() {
+                return Err("自动化规则缺少 id 或资源");
+            }
+            if rule.threshold < Dec::ZERO || !rule.cooldown_sec.is_finite() || rule.cooldown_sec < 0.0
+            {
+                return Err("自动化规则阈值/冷却非法");
+            }
+        }
+        if !self.modifiers.production.is_finite()
+            || !self.modifiers.energy.is_finite()
+            || !self.modifiers.market.is_finite()
+            || !self.modifiers.cost.is_finite()
+        {
+            return Err("乘区缓存非法");
         }
         Ok(())
     }

@@ -83,6 +83,71 @@ export interface ChainGraph {
   edges: ChainEdge[];
 }
 
+/** 科技候选（`if_core::snapshot::TechOptionView`）。 */
+export interface TechOptionView {
+  id: string;
+  name: string;
+  branch: string;
+  tier: number;
+  cost: string;
+  timeSec: number;
+  effects: string[];
+  affordable: boolean;
+}
+
+export interface ActiveResearchView {
+  id: string;
+  name: string;
+  progress: number;
+  timeSec: number;
+}
+
+export interface ResearchView {
+  researched: number;
+  total: number;
+  active: ActiveResearchView | null;
+  queue: string[];
+  available: TechOptionView[];
+}
+
+export interface MarketRowView {
+  res: string;
+  name: string;
+  price: string;
+  sold: string;
+}
+
+export interface RuleView {
+  id: string;
+  resource: string;
+  threshold: string;
+  cooldownSec: number;
+  enabled: boolean;
+}
+
+export interface ActionView {
+  atSec: number;
+  ruleId: string;
+  resource: string;
+  amount: string;
+  total: string;
+}
+
+export interface AutomationView {
+  enabled: boolean;
+  rules: RuleView[];
+  actions: ActionView[];
+}
+
+/** 自动化规则输入（与 Rust `AutomationRule` 对应）。 */
+export interface AutomationRuleInput {
+  id: string;
+  resource: string;
+  threshold: string;
+  cooldownSec: number;
+  enabled: boolean;
+}
+
 /** 引擎快照，字段与 `if_core::Snapshot` 一一对应（Rust 侧 serde camelCase）。 */
 export interface Snapshot {
   rev: number;
@@ -105,6 +170,9 @@ export interface Snapshot {
   buildings: BuildingView[];
   alerts: Alert[];
   chain: ChainGraph;
+  research: ResearchView;
+  market: MarketRowView[];
+  automation: AutomationView;
   uptimeSec: number;
   tickIntervalMs: number;
   engineThread: string;
@@ -180,6 +248,26 @@ export const toggleBuilding = (defId: string, enabled: boolean) =>
 /** 卖出资源；不传 `amount` 表示全部库存。 */
 export const sellResource = (res: string, amount?: string) =>
   invoke<Ack>("market_sell", { res, amount: amount ?? null });
+
+/** 科技研究入队。 */
+export const researchEnqueue = (techId: string) =>
+  invoke<Ack>("research_enqueue", { techId });
+
+/** 取消研究。 */
+export const researchCancel = (techId: string) =>
+  invoke<Ack>("research_cancel", { techId });
+
+/** 新增/更新自动化规则。 */
+export const automationUpsert = (rule: AutomationRuleInput) =>
+  invoke<Ack>("automation_upsert", { rule });
+
+/** 删除自动化规则。 */
+export const automationDelete = (ruleId: string) =>
+  invoke<Ack>("automation_delete", { ruleId });
+
+/** 自动化总开关。 */
+export const automationToggle = (enabled: boolean) =>
+  invoke<Ack>("automation_toggle", { enabled });
 
 export const hideWindow = () => invoke<void>("window_hide");
 

@@ -19,6 +19,7 @@ use std::{
 use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
 
 use crate::{
+    automation,
     calendar::Calendar,
     command::{Ack, EngineCommand},
     config::Config,
@@ -28,6 +29,7 @@ use crate::{
     save::{SaveOutcome, SaveReason, SaveSink, SaveStatus},
     snapshot::{Snapshot, SnapshotMeta},
     state::GameState,
+    technology,
 };
 
 /// 单拍允许推进的最大现实秒数。
@@ -214,6 +216,40 @@ impl EngineHandle {
         })
     }
 
+    /// 研究入队。
+    pub fn research_enqueue(&self, tech_id: &str) -> Ack {
+        self.request(|reply| EngineCommand::ResearchEnqueue {
+            tech_id: tech_id.to_string(),
+            reply,
+        })
+    }
+
+    /// 取消研究。
+    pub fn research_cancel(&self, tech_id: &str) -> Ack {
+        self.request(|reply| EngineCommand::ResearchCancel {
+            tech_id: tech_id.to_string(),
+            reply,
+        })
+    }
+
+    /// 新增/更新自动化规则。
+    pub fn upsert_automation(&self, rule: crate::state::AutomationRule) -> Ack {
+        self.request(|reply| EngineCommand::AutomationUpsert { rule, reply })
+    }
+
+    /// 删除自动化规则。
+    pub fn delete_automation(&self, rule_id: &str) -> Ack {
+        self.request(|reply| EngineCommand::AutomationDelete {
+            rule_id: rule_id.to_string(),
+            reply,
+        })
+    }
+
+    /// 自动化总开关。
+    pub fn set_automation_enabled(&self, enabled: bool) -> Ack {
+        self.request(|reply| EngineCommand::AutomationToggle { enabled, reply })
+    }
+
     /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
     fn request<F>(&self, build: F) -> Ack
     where
@@ -311,8 +347,11 @@ impl Engine {
 
         let calendar = Calendar::from_config(session.config.eras());
         let game_config = Arc::clone(&session.config);
+        // 读档后重算科技乘区，避免存档里的缓存被手改。
+        let mut state = session.state;
+        technology::refresh_modifiers(&mut state, game_config.techs());
         let engine = Engine {
-            state: session.state,
+            state,
             calendar,
             game_config,
             shared: Arc::clone(&shared),
@@ -389,6 +428,25 @@ impl Engine {
             let game_dt = if self.state.paused { 0.0 } else { dt * self.state.speed };
             if game_dt > 0.0 {
                 let _ = production::advance(&mut self.state, self.game_config.defs(), game_dt);
+
+                let completed = technology::advance(
+                    &mut self.state,
+                    self.game_config.techs(),
+                    game_dt,
+                );
+                for tech_id in completed {
+                    eprintln!("[if-core] 研究完成：{tech_id}");
+                }
+
+                let actions = automation::tick(&mut self.state, self.game_config.defs());
+                for action in actions {
+                    eprintln!(
+                        "[if-core] 自动化：{} 卖出 {}（+{}）",
+                        action.resource,
+                        action.amount.format(),
+                        action.total.format()
+                    );
+                }
             }
             // 节拍计数与暂停无关：它是"引擎还活着"的证据。游戏时间另由 `advance` 管。
             self.state.tick = self.state.tick.saturating_add(1);
@@ -462,6 +520,65 @@ impl Engine {
                     })
                 });
                 Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::ResearchEnqueue { tech_id, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    technology::enqueue(state, config.techs(), &tech_id).map_err(|error| {
+                        production::ProductionError {
+                            code: error.code,
+                            message: error.message,
+                        }
+                    })
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::ResearchCancel { tech_id, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    technology::cancel(state, config.techs(), &tech_id).map_err(|error| {
+                        production::ProductionError {
+                            code: error.code,
+                            message: error.message,
+                        }
+                    })
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::AutomationUpsert { rule, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    automation::upsert(state, config.defs(), rule).map_err(|error| {
+                        production::ProductionError {
+                            code: error.code,
+                            message: error.message,
+                        }
+                    })
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::AutomationDelete { rule_id, reply } => {
+                let ack = self.mutate(|state| {
+                    if automation::delete(state, &rule_id) {
+                        Ok(())
+                    } else {
+                        Err(production::ProductionError {
+                            code: "E_INVALID",
+                            message: format!("未知自动化规则：{rule_id}"),
+                        })
+                    }
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::AutomationToggle { enabled, reply } => {
+                automation::set_enabled(&mut self.state, enabled);
+                self.publish();
+                Self::reply(reply, Ack::ok(self.rev));
                 ControlFlow::Continue
             }
             EngineCommand::Quit => ControlFlow::Break,
@@ -593,6 +710,7 @@ impl Engine {
             &self.state,
             &self.calendar,
             self.game_config.defs(),
+            self.game_config.techs(),
             SnapshotMeta {
                 rev: self.rev,
                 uptime_sec: self.started.elapsed().as_secs_f64(),

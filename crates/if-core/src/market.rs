@@ -46,8 +46,11 @@ pub struct SaleReceipt {
     pub total: String,
 }
 
-/// 某资源的单价（基础价值）。
-pub fn unit_price(defs: &GameDefs, res: &str) -> Result<Dec, MarketError> {
+/// 某资源的当前单价。
+///
+/// 价格 = 基础价值 × 科技市场乘区 ÷ (1 + 累计卖出 / 价格衰减尺度)。
+/// 卖得越多价格越低，鼓励卖出更高阶的产品；转生（P5）会重置累计量。
+pub fn unit_price(defs: &GameDefs, state: &GameState, res: &str) -> Result<Dec, MarketError> {
     let def = defs
         .resource(res)
         .ok_or_else(|| MarketError::new("E_INVALID", format!("未知资源：{res}")))?;
@@ -57,7 +60,26 @@ pub fn unit_price(defs: &GameDefs, res: &str) -> Result<Dec, MarketError> {
             format!("{} 暂不可出售", def.name),
         ));
     }
-    Ok(def.base_value)
+
+    let sold = state
+        .market
+        .sold
+        .get(res)
+        .copied()
+        .unwrap_or(Dec::ZERO)
+        .to_f64()
+        .max(0.0);
+    let scale = def
+        .market_scale
+        .map(|value| value.to_f64())
+        .filter(|value| *value > 0.0)
+        .unwrap_or_else(|| (def.capacity.to_f64() * 0.1).max(1.0));
+
+    let decay = 1.0 / (1.0 + sold / scale);
+    let price = def.base_value
+        * Dec::from_f64(decay)
+        * Dec::from_f64(state.modifiers.market_multiplier());
+    Ok(price)
 }
 
 /// 卖出资源。`amount` 为 `None` 表示"全部库存"。
@@ -67,7 +89,7 @@ pub fn sell(
     res: &str,
     amount: Option<Dec>,
 ) -> Result<SaleReceipt, MarketError> {
-    let price = unit_price(defs, res)?;
+    let price = unit_price(defs, state, res)?;
     let available = state.amount(res);
     let amount = match amount {
         Some(amount) => amount,
@@ -91,6 +113,15 @@ pub fn sell(
     let total = price * amount;
     state.set_amount(res, (available - amount).max(Dec::ZERO));
     state.money = state.money + total;
+
+    let sold = state
+        .market
+        .sold
+        .get(res)
+        .copied()
+        .unwrap_or(Dec::ZERO)
+        + amount;
+    state.market.sold.insert(res.to_string(), sold);
 
     Ok(SaleReceipt {
         res: res.to_string(),
@@ -119,10 +150,33 @@ mod tests {
         let receipt = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(4)))
             .expect("sell");
 
-        // 钢材 baseValue = 24。
+        // 钢材 baseValue = 24；首次卖出没有衰减。
         assert_eq!(receipt.total, "96");
         assert_eq!(state.amount("steel"), Dec::from_u64(6));
         assert_eq!(state.money, before + Dec::from_u64(96));
+        assert_eq!(state.market.sold["steel"], Dec::from_u64(4));
+    }
+
+    #[test]
+    fn price_decays_after_selling() {
+        let (mut state, config) = setup();
+        state.set_amount("steel", Dec::from_u64(10_000));
+        let first = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(100)))
+            .expect("first");
+        let second = sell(&mut state, config.defs(), "steel", Some(Dec::from_u64(100)))
+            .expect("second");
+        let first_price: f64 = first.unit_price.replace(',', "").parse().unwrap();
+        let second_price: f64 = second.unit_price.replace(',', "").parse().unwrap();
+        assert!(second_price < first_price, "{first_price} -> {second_price}");
+    }
+
+    #[test]
+    fn market_modifier_raises_price() {
+        let (mut state, config) = setup();
+        let base = unit_price(config.defs(), &state, "steel").expect("price");
+        state.modifiers.market = 0.5;
+        let boosted = unit_price(config.defs(), &state, "steel").expect("price");
+        assert!((boosted.to_f64() / base.to_f64() - 1.5).abs() < 1e-6);
     }
 
     #[test]
@@ -174,9 +228,10 @@ mod tests {
     #[test]
     fn every_resource_has_a_price() {
         let config = Config::embedded().expect("config");
+        let state = GameState::starter(config.defs(), 1_000, 1);
         for resource in config.defs().resources() {
             assert!(
-                unit_price(config.defs(), &resource.id).is_ok(),
+                unit_price(config.defs(), &state, &resource.id).is_ok(),
                 "{} 缺少售价",
                 resource.id
             );

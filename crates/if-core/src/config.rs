@@ -15,7 +15,10 @@ use std::{collections::BTreeSet, error::Error, fmt};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::defs::{BuildingFile, GameDefs, RecipeFile, ResourceFile};
+use crate::{
+    defs::{BuildingFile, GameDefs, RecipeFile, ResourceFile},
+    technology::{TechFile, TechTree},
+};
 
 /// 当前支持的配置结构版本。结构变更必须 +1，并保证旧存档可迁移或可读。
 pub const CONFIG_VERSION: u32 = 1;
@@ -25,6 +28,8 @@ const ERAS_JSON: &str = include_str!("../../../assets/config/eras.json");
 const RESOURCES_JSON: &str = include_str!("../../../assets/config/resources.json");
 const BUILDINGS_JSON: &str = include_str!("../../../assets/config/buildings.json");
 const RECIPES_JSON: &str = include_str!("../../../assets/config/recipes.json");
+const TECHNOLOGIES_JSON: &str = include_str!("../../../assets/config/technologies.json");
+const EMPTY_TECH_JSON: &str = r#"{"version":1,"branches":[],"nodes":[]}"#;
 
 /// 一条配置错误：文件 + 字段路径 + 可读原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,25 +275,49 @@ impl EraConfig {
     }
 }
 
-/// 全局配置：时间轴的 `eras` + 玩法的 `defs`。
+/// 全局配置：时间轴的 `eras` + 玩法的 `defs` + 科技的 `techs`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     eras: EraConfig,
     defs: GameDefs,
+    techs: TechTree,
 }
 
 impl Config {
     /// 加载编译期嵌入的全部配置。启动时调用一次；失败即为致命错误（拒绝启动）。
     pub fn embedded() -> Result<Self, Vec<ConfigError>> {
-        Self::from_parts(ERAS_JSON, RESOURCES_JSON, BUILDINGS_JSON, RECIPES_JSON)
+        Self::from_all_parts(
+            ERAS_JSON,
+            RESOURCES_JSON,
+            BUILDINGS_JSON,
+            RECIPES_JSON,
+            TECHNOLOGIES_JSON,
+        )
     }
 
-    /// 从四份 JSON 文本加载（测试与热重载共用同一条校验路径）。
+    /// 四份玩法配置（科技为空），保留给只关心时间/生产的用例。
     pub fn from_parts(
         eras_json: &str,
         resources_json: &str,
         buildings_json: &str,
         recipes_json: &str,
+    ) -> Result<Self, Vec<ConfigError>> {
+        Self::from_all_parts(
+            eras_json,
+            resources_json,
+            buildings_json,
+            recipes_json,
+            EMPTY_TECH_JSON,
+        )
+    }
+
+    /// 从五份 JSON 文本加载（测试与热重载共用同一条校验路径）。
+    pub fn from_all_parts(
+        eras_json: &str,
+        resources_json: &str,
+        buildings_json: &str,
+        recipes_json: &str,
+        technologies_json: &str,
     ) -> Result<Self, Vec<ConfigError>> {
         let mut errors = Vec::new();
 
@@ -302,6 +331,8 @@ impl Config {
         let buildings: Option<BuildingFile> =
             parse_json("buildings.json", buildings_json, &mut errors);
         let recipes: Option<RecipeFile> = parse_json("recipes.json", recipes_json, &mut errors);
+        let technologies: Option<TechFile> =
+            parse_json("technologies.json", technologies_json, &mut errors);
 
         let defs = match (resources, buildings, recipes) {
             (Some(resources), Some(buildings), Some(recipes)) => {
@@ -316,8 +347,21 @@ impl Config {
             _ => None,
         };
 
-        match (eras, defs) {
-            (Some(eras), Some(defs)) if errors.is_empty() => Ok(Self { eras, defs }),
+        let techs = match technologies {
+            Some(file) => match TechTree::new(file) {
+                Ok(tree) => Some(tree),
+                Err(mut tech_errors) => {
+                    errors.append(&mut tech_errors);
+                    None
+                }
+            },
+            None => None,
+        };
+
+        match (eras, defs, techs) {
+            (Some(eras), Some(defs), Some(techs)) if errors.is_empty() => {
+                Ok(Self { eras, defs, techs })
+            }
             _ => Err(errors),
         }
     }
@@ -334,6 +378,7 @@ impl Config {
             Ok(Self {
                 eras,
                 defs: GameDefs::empty(),
+                techs: TechTree::empty(),
             })
         } else {
             Err(errors)
@@ -351,6 +396,10 @@ impl Config {
 
     pub fn defs(&self) -> &GameDefs {
         &self.defs
+    }
+
+    pub fn techs(&self) -> &TechTree {
+        &self.techs
     }
 }
 

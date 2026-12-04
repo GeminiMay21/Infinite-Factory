@@ -2,10 +2,15 @@ import { defineStore } from "pinia";
 import { ref, shallowRef } from "vue";
 
 import {
+  automationDelete as invokeAutomationDelete,
+  automationToggle as invokeAutomationToggle,
+  automationUpsert as invokeAutomationUpsert,
   buildBuilding as invokeBuild,
   fetchBootReport,
   fetchSnapshot,
   fetchStatus,
+  researchCancel as invokeResearchCancel,
+  researchEnqueue as invokeResearchEnqueue,
   saveNow as invokeSaveNow,
   sellResource as invokeSell,
   setPaused,
@@ -13,6 +18,7 @@ import {
   toggleBuilding as invokeToggle,
   upgradeBuilding as invokeUpgrade,
   type Ack,
+  type AutomationRuleInput,
   type BootReport,
   type EngineStatus,
   type Snapshot,
@@ -184,6 +190,26 @@ export const useEngineStore = defineStore("engine", () => {
     await runAction(invokeSell(res, amount));
   }
 
+  async function enqueueResearch(techId: string): Promise<void> {
+    await runAction(invokeResearchEnqueue(techId));
+  }
+
+  async function cancelResearch(techId: string): Promise<void> {
+    await runAction(invokeResearchCancel(techId));
+  }
+
+  async function saveRule(rule: AutomationRuleInput): Promise<void> {
+    await runAction(invokeAutomationUpsert(rule));
+  }
+
+  async function deleteRule(ruleId: string): Promise<void> {
+    await runAction(invokeAutomationDelete(ruleId));
+  }
+
+  async function setAutomation(enabled: boolean): Promise<void> {
+    await runAction(invokeAutomationToggle(enabled));
+  }
+
   return {
     snapshot,
     status,
@@ -204,5 +230,10 @@ export const useEngineStore = defineStore("engine", () => {
     upgradeBuilding,
     toggleBuilding,
     sellResource,
+    enqueueResearch,
+    cancelResearch,
+    saveRule,
+    deleteRule,
+    setAutomation,
   };
 });

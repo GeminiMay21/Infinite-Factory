@@ -35,7 +35,8 @@ use crate::state::GameState;
 ///
 /// v1：时间/倍率/暂停（P0–P1）。
 /// v2：资金、资源库存、生产建筑（P2）。
-pub const STATE_SCHEMA_VERSION: u32 = 2;
+/// v3：科技研究、市场累计卖出、自动化规则、乘区缓存（P4）。
+pub const STATE_SCHEMA_VERSION: u32 = 3;
 
 /// 信封格式版本（外层容器，与游戏状态无关）。
 pub const FORMAT_VERSION: u16 = 1;
@@ -53,7 +54,7 @@ pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 type MigrationFn = fn(&mut serde_json::Value) -> Result<(), String>;
 
 /// 迁移表：`(起始版本, 迁移函数)`。按版本顺序逐个执行。
-const MIGRATIONS: &[(u32, MigrationFn)] = &[(1, migrate_v1_to_v2)];
+const MIGRATIONS: &[(u32, MigrationFn)] = &[(1, migrate_v1_to_v2), (2, migrate_v2_to_v3)];
 
 /// v1 → v2：补齐资金、库存、建筑字段。
 ///
@@ -75,6 +76,40 @@ fn migrate_v1_to_v2(value: &mut serde_json::Value) -> Result<(), String> {
     object
         .entry("nextBuildingId")
         .or_insert_with(|| serde_json::json!(1));
+    Ok(())
+}
+
+/// v2 → v3：补齐科技研究、市场、自动化与乘区缓存。
+fn migrate_v2_to_v3(value: &mut serde_json::Value) -> Result<(), String> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "存档载荷不是 JSON 对象".to_string())?;
+    object.entry("research").or_insert_with(|| {
+        serde_json::json!({
+            "researched": [],
+            "queue": [],
+            "progressSec": 0.0
+        })
+    });
+    object
+        .entry("market")
+        .or_insert_with(|| serde_json::json!({ "sold": {} }));
+    object.entry("automation").or_insert_with(|| {
+        serde_json::json!({
+            "enabled": true,
+            "rules": [],
+            "lastRun": {},
+            "log": []
+        })
+    });
+    object.entry("modifiers").or_insert_with(|| {
+        serde_json::json!({
+            "production": 0.0,
+            "energy": 0.0,
+            "market": 0.0,
+            "cost": 0.0
+        })
+    });
     Ok(())
 }
 
@@ -614,6 +649,9 @@ mod tests {
         fn v1_to_v2_noop(_: &mut serde_json::Value) -> Result<(), String> {
             Ok(())
         }
+        fn v2_to_v3_noop(_: &mut serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
         let old = serde_json::json!({
             "createdAtMs": 1,
             "seed": 7,
@@ -624,8 +662,12 @@ mod tests {
             "tick": 3
         });
         let payload = serde_json::to_vec(&old).unwrap();
-        let state =
-            migrate_and_parse(&payload, 0, &[(0, v0_to_v1), (1, v1_to_v2_noop)]).expect("migrate");
+        let state = migrate_and_parse(
+            &payload,
+            0,
+            &[(0, v0_to_v1), (1, v1_to_v2_noop), (2, v2_to_v3_noop)],
+        )
+        .expect("migrate");
         assert!((state.speed - 2.0).abs() < 1e-9);
         assert!((state.game_seconds - 100.0).abs() < 1e-9);
     }

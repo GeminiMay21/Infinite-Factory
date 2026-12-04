@@ -97,15 +97,15 @@ pub fn level_factor(level: u32) -> f64 {
 }
 
 /// 建造第 `existing + 1` 座的成本（座数越多越贵）。
-pub fn build_cost(def: &BuildingDef, existing: u32) -> Cost {
-    let factor = def.upgrade_ratio.powi(existing as i32);
+pub fn build_cost(def: &BuildingDef, existing: u32, cost_multiplier: f64) -> Cost {
+    let factor = def.upgrade_ratio.powi(existing as i32) * cost_multiplier;
     scale_cost(def, factor)
 }
 
 /// 从 `level` 升到 `level + 1` 的成本。
-pub fn upgrade_cost(def: &BuildingDef, level: u32) -> Cost {
+pub fn upgrade_cost(def: &BuildingDef, level: u32, cost_multiplier: f64) -> Cost {
     // 升级比造新楼更贵：1.5 × ratio^(level-1)。
-    let factor = 1.5 * def.upgrade_ratio.powi(level.saturating_sub(1) as i32);
+    let factor = 1.5 * def.upgrade_ratio.powi(level.saturating_sub(1) as i32) * cost_multiplier;
     scale_cost(def, factor)
 }
 
@@ -148,7 +148,7 @@ pub fn try_build(
 
     let mut total = Cost::default();
     for index in 0..count {
-        let cost = build_cost(def, existing + index);
+        let cost = build_cost(def, existing + index, state.modifiers.cost_multiplier());
         total.money = total.money + cost.money;
         for (res, amount) in cost.resources {
             add_cost(&mut total.resources, &res, amount);
@@ -178,7 +178,7 @@ pub fn try_upgrade(
         ));
     }
 
-    let cost = upgrade_cost(def, building.level);
+    let cost = upgrade_cost(def, building.level, state.modifiers.cost_multiplier());
     charge(state, &cost)?;
 
     let building = state
@@ -251,7 +251,13 @@ pub fn capacity_rate(state: &GameState, defs: &GameDefs, recipe: &RecipeDef) -> 
         }
         total += f64::from(building.count) * level_factor(building.level) / recipe.cycle_sec;
     }
-    total.max(0.0)
+
+    // 科技乘区：生产全局加成；发电配方再吃能源加成。
+    let mut multiplier = state.modifiers.production_multiplier();
+    if recipe.outputs.iter().any(|output| output.res == "power") {
+        multiplier *= state.modifiers.energy_multiplier();
+    }
+    (total * multiplier).max(0.0)
 }
 
 /// 速率归因：这条产线被什么卡住了。
@@ -741,12 +747,12 @@ mod tests {
         let config = config();
         let defs = config.defs();
         let def = defs.building("iron_mine").expect("iron_mine");
-        let first = build_cost(def, 0);
-        let second = build_cost(def, 1);
+        let first = build_cost(def, 0, 1.0);
+        let second = build_cost(def, 1, 1.0);
         assert!(second.money > first.money);
         assert!((second.money.to_f64() / first.money.to_f64() - def.upgrade_ratio).abs() < 1e-9);
 
-        let upgrade = upgrade_cost(def, 1);
+        let upgrade = upgrade_cost(def, 1, 1.0);
         assert!(upgrade.money > first.money);
     }
 
@@ -755,7 +761,7 @@ mod tests {
         let (mut state, config) = starter_state();
         let defs = config.defs();
         let def = defs.building("steel_mill").expect("steel_mill");
-        let cost = build_cost(def, 0);
+        let cost = build_cost(def, 0, 1.0);
         state.money = cost.money + Dec::from_u64(10);
         state.set_amount("iron_ingot", cost.resources[0].1 + Dec::from_u64(5));
 
@@ -811,6 +817,32 @@ mod tests {
         assert!(net["iron_ingot"] > 0.0);
         assert!((net["iron_ore"]).abs() < 1e-9);
         assert!(net["coal"] > 0.0);
+    }
+
+    #[test]
+    fn tech_multipliers_apply_to_capacity() {
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        let recipe = defs.recipe("mine_iron").expect("recipe");
+        let base = capacity_rate(&state, defs, recipe);
+        state.modifiers.production = 0.5;
+        let boosted = capacity_rate(&state, defs, recipe);
+        assert!((boosted / base - 1.5).abs() < 1e-9);
+
+        let power_recipe = defs.recipe("wind_power").expect("wind");
+        let base_power = capacity_rate(&state, defs, power_recipe);
+        state.modifiers.energy = 0.25;
+        let boosted_power = capacity_rate(&state, defs, power_recipe);
+        assert!((boosted_power / base_power - 1.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cost_multiplier_scales_costs() {
+        let config = config();
+        let def = config.defs().building("iron_mine").expect("mine");
+        let full = build_cost(def, 0, 1.0);
+        let discounted = build_cost(def, 0, 0.8);
+        assert!((discounted.money.to_f64() / full.money.to_f64() - 0.8).abs() < 1e-9);
     }
 
     #[test]

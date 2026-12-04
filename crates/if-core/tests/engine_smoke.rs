@@ -271,6 +271,33 @@ fn market_sell_command_turns_stock_into_money() {
 }
 
 #[test]
+fn research_and_automation_commands_work() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let state = GameState::starter(config.defs(), 1_000, 1);
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    let ack = handle.research_enqueue("std_jigs");
+    assert!(ack.ok, "{ack:?}");
+    let duplicate = handle.research_enqueue("std_jigs");
+    assert!(!duplicate.ok);
+    assert_eq!(duplicate.code, Some("E_INVALID"));
+    assert!(handle.research_cancel("std_jigs").ok);
+
+    let rule = if_core::AutomationRule {
+        id: "sell_steel".to_string(),
+        resource: "steel".to_string(),
+        threshold: Dec::from_u64(10),
+        cooldown_sec: 1.0,
+        enabled: true,
+    };
+    assert!(handle.upsert_automation(rule).ok);
+    assert!(handle.set_automation_enabled(false).ok);
+    assert!(handle.delete_automation("sell_steel").ok);
+
+    handle.shutdown();
+}
+
+#[test]
 fn manual_save_is_accepted_and_visible_in_snapshot() {
     let sink = Arc::new(RecordingSink::new());
     let session = session(fresh_state()).with_save(sink.clone());

@@ -123,6 +123,51 @@ pub async fn market_sell(
     Ok(state.0.sell_resource(&res, amount))
 }
 
+/// 科技研究入队。
+#[tauri::command]
+pub async fn research_enqueue(
+    state: State<'_, SharedEngine>,
+    tech_id: String,
+) -> Result<Ack, String> {
+    Ok(state.0.research_enqueue(&tech_id))
+}
+
+/// 取消队列中的研究（退还成本）。
+#[tauri::command]
+pub async fn research_cancel(
+    state: State<'_, SharedEngine>,
+    tech_id: String,
+) -> Result<Ack, String> {
+    Ok(state.0.research_cancel(&tech_id))
+}
+
+/// 新增/更新自动化规则。
+#[tauri::command]
+pub async fn automation_upsert(
+    state: State<'_, SharedEngine>,
+    rule: if_core::AutomationRule,
+) -> Result<Ack, String> {
+    Ok(state.0.upsert_automation(rule))
+}
+
+/// 删除自动化规则。
+#[tauri::command]
+pub async fn automation_delete(
+    state: State<'_, SharedEngine>,
+    rule_id: String,
+) -> Result<Ack, String> {
+    Ok(state.0.delete_automation(&rule_id))
+}
+
+/// 自动化总开关。
+#[tauri::command]
+pub async fn automation_toggle(
+    state: State<'_, SharedEngine>,
+    enabled: bool,
+) -> Result<Ack, String> {
+    Ok(state.0.set_automation_enabled(enabled))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

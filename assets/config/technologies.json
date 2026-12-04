@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "branches": [
+    { "id": "production", "name": "生产" },
+    { "id": "energy", "name": "能源" },
+    { "id": "logistics", "name": "物流" },
+    { "id": "science", "name": "科研" },
+    { "id": "civilization", "name": "文明" }
+  ],
+  "nodes": [
+    {
+      "id": "std_jigs",
+      "name": "标准化工装",
+      "branch": "production",
+      "tier": 1,
+      "cost": "150",
+      "timeSec": 20,
+      "requires": [],
+      "effects": [{ "kind": "production", "value": 0.08 }]
+    },
+    {
+      "id": "assembly_line",
+      "name": "流水线节拍",
+      "branch": "production",
+      "tier": 2,
+      "cost": "400",
+      "timeSec": 45,
+      "requires": ["std_jigs"],
+      "effects": [{ "kind": "production", "value": 0.1 }]
+    },
+    {
+      "id": "lean_production",
+      "name": "精益生产",
+      "branch": "production",
+      "tier": 3,
+      "cost": "1200",
+      "timeSec": 90,
+      "requires": ["assembly_line"],
+      "effects": [{ "kind": "production", "value": 0.15 }]
+    },
+    {
+      "id": "grid_dispatch",
+      "name": "电网调度",
+      "branch": "energy",
+      "tier": 1,
+      "cost": "150",
+      "timeSec": 20,
+      "requires": [],
+      "effects": [{ "kind": "energy", "value": 0.1 }]
+    },
+    {
+      "id": "heat_recovery",
+      "name": "余热回收",
+      "branch": "energy",
+      "tier": 2,
+      "cost": "500",
+      "timeSec": 50,
+      "requires": ["grid_dispatch"],
+      "effects": [{ "kind": "energy", "value": 0.15 }]
+    },
+    {
+      "id": "supercritical_boiler",
+      "name": "超临界锅炉",
+      "branch": "energy",
+      "tier": 3,
+      "cost": "1500",
+      "timeSec": 100,
+      "requires": ["heat_recovery"],
+      "effects": [{ "kind": "energy", "value": 0.2 }]
+    },
+    {
+      "id": "warehouse_planning",
+      "name": "仓储规划",
+      "branch": "logistics",
+      "tier": 1,
+      "cost": "200",
+      "timeSec": 25,
+      "requires": [],
+      "effects": [{ "kind": "cost", "value": 0.05 }]
+    },
+    {
+      "id": "supply_chain",
+      "name": "供应链协同",
+      "branch": "logistics",
+      "tier": 2,
+      "cost": "600",
+      "timeSec": 60,
+      "requires": ["warehouse_planning"],
+      "effects": [{ "kind": "cost", "value": 0.08 }]
+    },
+    {
+      "id": "global_sourcing",
+      "name": "全球采购",
+      "branch": "logistics",
+      "tier": 3,
+      "cost": "1800",
+      "timeSec": 110,
+      "requires": ["supply_chain"],
+      "effects": [{ "kind": "cost", "value": 0.1 }]
+    },
+    {
+      "id": "lab_notes",
+      "name": "实验记录",
+      "branch": "science",
+      "tier": 1,
+      "cost": "180",
+      "timeSec": 20,
+      "requires": [],
+      "effects": [{ "kind": "market", "value": 0.05 }]
+    },
+    {
+      "id": "material_testing",
+      "name": "材料测试",
+      "branch": "science",
+      "tier": 2,
+      "cost": "550",
+      "timeSec": 55,
+      "requires": ["lab_notes"],
+      "effects": [{ "kind": "production", "value": 0.05 }]
+    },
+    {
+      "id": "industrial_lab",
+      "name": "工业实验室",
+      "branch": "science",
+      "tier": 3,
+      "cost": "1600",
+      "timeSec": 105,
+      "requires": ["material_testing"],
+      "effects": [{ "kind": "market", "value": 0.1 }]
+    },
+    {
+      "id": "chamber_commerce",
+      "name": "商会网络",
+      "branch": "civilization",
+      "tier": 1,
+      "cost": "220",
+      "timeSec": 30,
+      "requires": [],
+      "effects": [{ "kind": "market", "value": 0.08 }]
+    },
+    {
+      "id": "industrial_standard",
+      "name": "工业标准",
+      "branch": "civilization",
+      "tier": 2,
+      "cost": "700",
+      "timeSec": 70,
+      "requires": ["chamber_commerce"],
+      "effects": [{ "kind": "production", "value": 0.08 }]
+    },
+    {
+      "id": "civilization_blueprint",
+      "name": "文明蓝图",
+      "branch": "civilization",
+      "tier": 3,
+      "cost": "2000",
+      "timeSec": 120,
+      "requires": ["industrial_standard"],
+      "effects": [
+        { "kind": "production", "value": 0.1 },
+        { "kind": "market", "value": 0.1 }
+      ]
+    }
+  ]
+}
