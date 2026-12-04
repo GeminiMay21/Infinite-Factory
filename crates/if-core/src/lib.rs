@@ -28,8 +28,11 @@
 pub mod calendar;
 pub mod command;
 pub mod config;
+pub mod defs;
 pub mod engine;
+pub mod num;
 pub mod offline;
+pub mod production;
 pub mod save;
 pub mod snapshot;
 pub mod state;
@@ -37,8 +40,16 @@ pub mod state;
 pub use calendar::{Calendar, CalendarDate};
 pub use command::{Ack, EngineCommand};
 pub use config::{Config, ConfigError};
+pub use defs::{Amount, BuildingDef, CostItem, GameDefs, RecipeDef, ResourceDef};
 pub use engine::{Engine, EngineConfig, EngineHandle, EngineSession, MAX_DT_SECONDS};
-pub use offline::{catch_up, OfflineReport, DEFAULT_OFFLINE_CAP_SECONDS};
+pub use num::Dec;
+pub use offline::{
+    catch_up, catch_up_factory, OfflineOutcome, OfflineReport, DEFAULT_OFFLINE_CAP_SECONDS,
+};
+pub use production::{
+    advance as advance_production, build_cost, capacity_rate, level_factor, solve_rates,
+    try_build, try_toggle, try_upgrade, Cost, ProductionError, StepReport,
+};
 pub use save::{
     SaveError, SaveOutcome, SaveReason, SaveSink, SaveStatus, STATE_SCHEMA_VERSION,
 };

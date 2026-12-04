@@ -2,12 +2,15 @@ import { defineStore } from "pinia";
 import { ref, shallowRef } from "vue";
 
 import {
+  buildBuilding as invokeBuild,
   fetchBootReport,
   fetchSnapshot,
   fetchStatus,
   saveNow as invokeSaveNow,
   setPaused,
   setSpeed,
+  toggleBuilding as invokeToggle,
+  upgradeBuilding as invokeUpgrade,
   type Ack,
   type BootReport,
   type EngineStatus,
@@ -97,6 +100,12 @@ export const useEngineStore = defineStore("engine", () => {
     switch (ack.code) {
       case "E_INVALID":
         return "该操作在当前状态下不可用";
+      case "E_FUNDS":
+        return "资金不足";
+      case "E_MATERIAL":
+        return "材料不足";
+      case "E_CAPACITY":
+        return "已达数量或等级上限";
       case "E_SAVE":
         return "存档写入失败，请查看日志";
       case "E_ENGINE":
@@ -104,6 +113,17 @@ export const useEngineStore = defineStore("engine", () => {
       default:
         return "操作被拒绝";
     }
+  }
+
+  async function runAction(action: Promise<Ack>): Promise<void> {
+    try {
+      const ack = await action;
+      const problem = describe(ack);
+      if (problem) lastError.value = problem;
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+    }
+    await poll();
   }
 
   async function setPausedState(paused: boolean): Promise<void> {
@@ -147,6 +167,18 @@ export const useEngineStore = defineStore("engine", () => {
     await poll();
   }
 
+  async function buildBuilding(defId: string, count = 1): Promise<void> {
+    await runAction(invokeBuild(defId, count));
+  }
+
+  async function upgradeBuilding(defId: string): Promise<void> {
+    await runAction(invokeUpgrade(defId));
+  }
+
+  async function toggleBuilding(defId: string, enabled: boolean): Promise<void> {
+    await runAction(invokeToggle(defId, enabled));
+  }
+
   return {
     snapshot,
     status,
@@ -163,5 +195,8 @@ export const useEngineStore = defineStore("engine", () => {
     setPausedState,
     changeSpeed,
     saveNow,
+    buildBuilding,
+    upgradeBuilding,
+    toggleBuilding,
   };
 });

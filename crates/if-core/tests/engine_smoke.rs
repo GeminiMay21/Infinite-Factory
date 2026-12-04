@@ -195,6 +195,57 @@ fn autosave_fires_on_interval_and_on_shutdown() {
 }
 
 #[test]
+fn production_runs_inside_engine() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let state = GameState::starter(config.defs(), 1_000, 1);
+    let handle = Engine::start(
+        EngineConfig::fast(),
+        EngineSession::new(Arc::clone(&config), state),
+    );
+
+    sleep(Duration::from_millis(700));
+    let snapshot = handle.snapshot();
+    handle.shutdown();
+
+    let ingot = snapshot
+        .resources
+        .iter()
+        .find(|resource| resource.id == "iron_ingot")
+        .expect("iron ingot row");
+    assert_ne!(ingot.amount, "0", "引擎应真的在冶炼铁锭");
+    assert_eq!(snapshot.buildings.len(), 4);
+}
+
+#[test]
+fn building_commands_apply_and_reject_with_codes() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let state = GameState::starter(config.defs(), 1_000, 1);
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    // 升级铁矿场：资金足够、无材料要求。
+    let upgrade = handle.upgrade_building("iron_mine");
+    assert!(upgrade.ok, "{upgrade:?}");
+    let snapshot = handle.snapshot();
+    let mine = snapshot
+        .buildings
+        .iter()
+        .find(|building| building.def_id == "iron_mine")
+        .expect("iron mine");
+    assert_eq!(mine.level, 2);
+
+    // 炼钢厂要 40 铁锭，刚开局没有 → 材料不足。
+    let build = handle.build_building("steel_mill", 1);
+    assert!(!build.ok);
+    assert_eq!(build.code, Some("E_MATERIAL"));
+
+    // 未知建筑 → 参数错误。
+    let unknown = handle.build_building("nope", 1);
+    assert_eq!(unknown.code, Some("E_INVALID"));
+
+    handle.shutdown();
+}
+
+#[test]
 fn manual_save_is_accepted_and_visible_in_snapshot() {
     let sink = Arc::new(RecordingSink::new());
     let session = session(fresh_state()).with_save(sink.clone());

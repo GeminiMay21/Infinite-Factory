@@ -32,7 +32,10 @@ use serde::Serialize;
 use crate::state::GameState;
 
 /// 游戏状态结构版本。**任何字段增删都必须 +1 并补迁移**。
-pub const STATE_SCHEMA_VERSION: u32 = 1;
+///
+/// v1：时间/倍率/暂停（P0–P1）。
+/// v2：资金、资源库存、生产建筑（P2）。
+pub const STATE_SCHEMA_VERSION: u32 = 2;
 
 /// 信封格式版本（外层容器，与游戏状态无关）。
 pub const FORMAT_VERSION: u16 = 1;
@@ -49,8 +52,31 @@ pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 /// 迁移函数：把「从版本 N」的 JSON 原地改成「版本 N+1」。
 type MigrationFn = fn(&mut serde_json::Value) -> Result<(), String>;
 
-/// 迁移表：`(起始版本, 迁移函数)`。空表示当前只有 v1，没有历史版本需要迁移。
-const MIGRATIONS: &[(u32, MigrationFn)] = &[];
+/// 迁移表：`(起始版本, 迁移函数)`。按版本顺序逐个执行。
+const MIGRATIONS: &[(u32, MigrationFn)] = &[(1, migrate_v1_to_v2)];
+
+/// v1 → v2：补齐资金、库存、建筑字段。
+///
+/// v1 是 P1 的「只有时间」存档；它从未公开发布，但迁移必须存在——
+/// 否则用户（和测试）无法验证「旧档能升级」这条承诺。
+fn migrate_v1_to_v2(value: &mut serde_json::Value) -> Result<(), String> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "存档载荷不是 JSON 对象".to_string())?;
+    object
+        .entry("money")
+        .or_insert_with(|| serde_json::json!("2000"));
+    object
+        .entry("inventory")
+        .or_insert_with(|| serde_json::json!({}));
+    object
+        .entry("buildings")
+        .or_insert_with(|| serde_json::json!([]));
+    object
+        .entry("nextBuildingId")
+        .or_insert_with(|| serde_json::json!(1));
+    Ok(())
+}
 
 /// 存档编解码错误。每一种都能直接展示给玩家或写进日志。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -424,6 +450,7 @@ pub trait SaveSink: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::num::Dec;
 
     fn sample_state() -> GameState {
         let mut state = GameState::new(1_700_000_000_000, 0xDEAD_BEEF);
@@ -555,11 +582,36 @@ mod tests {
     }
 
     #[test]
+    fn migrates_v1_payload_to_current_schema() {
+        // 只含 P1 字段的 v1 载荷。
+        let old = serde_json::json!({
+            "createdAtMs": 1,
+            "seed": 7,
+            "gameSeconds": 100.0,
+            "playSeconds": 50.0,
+            "paused": false,
+            "lastSeenWallMs": 0,
+            "tick": 3,
+            "speed": 1.0
+        });
+        let payload = serde_json::to_vec(&old).unwrap();
+        let state = migrate_and_parse(&payload, 1, MIGRATIONS).expect("migrate v1");
+        assert_eq!(state.money, Dec::from_u64(2000));
+        assert!(state.buildings.is_empty());
+        assert!(state.inventory.is_empty());
+        assert!((state.game_seconds - 100.0).abs() < 1e-9);
+        assert_eq!(state.next_building_id, 1);
+    }
+
+    #[test]
     fn migrates_old_payload_through_table() {
-        // 用「v0 → v1」合成迁移验证迁移链本身：v0 没有 speed 字段。
+        // 用「v0 → v1 → v2」合成迁移验证迁移链本身：v0 没有 speed 字段。
         fn v0_to_v1(value: &mut serde_json::Value) -> Result<(), String> {
             let object = value.as_object_mut().ok_or("not an object")?;
             object.insert("speed".into(), serde_json::json!(2.0));
+            Ok(())
+        }
+        fn v1_to_v2_noop(_: &mut serde_json::Value) -> Result<(), String> {
             Ok(())
         }
         let old = serde_json::json!({
@@ -572,7 +624,8 @@ mod tests {
             "tick": 3
         });
         let payload = serde_json::to_vec(&old).unwrap();
-        let state = migrate_and_parse(&payload, 0, &[(0, v0_to_v1)]).expect("migrate");
+        let state =
+            migrate_and_parse(&payload, 0, &[(0, v0_to_v1), (1, v1_to_v2_noop)]).expect("migrate");
         assert!((state.speed - 2.0).abs() < 1e-9);
         assert!((state.game_seconds - 100.0).abs() < 1e-9);
     }

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "id": "iron_ore",
+      "name": "铁矿石",
+      "category": "raw",
+      "unit": "吨",
+      "baseValue": "2",
+      "capacity": "500000"
+    },
+    {
+      "id": "coal",
+      "name": "煤炭",
+      "category": "raw",
+      "unit": "吨",
+      "baseValue": "1.5",
+      "capacity": "500000"
+    },
+    {
+      "id": "iron_ingot",
+      "name": "铁锭",
+      "category": "intermediate",
+      "unit": "吨",
+      "baseValue": "8",
+      "capacity": "200000"
+    },
+    {
+      "id": "steel",
+      "name": "钢材",
+      "category": "product",
+      "unit": "吨",
+      "baseValue": "24",
+      "capacity": "200000"
+    }
+  ]
+}

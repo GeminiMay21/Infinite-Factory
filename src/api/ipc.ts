@@ -26,6 +26,32 @@ export interface OfflineReport {
   speed: number;
 }
 
+/** 一行资源（`if_core::snapshot::ResourceView`）。 */
+export interface ResourceView {
+  id: string;
+  name: string;
+  unit: string;
+  amount: string;
+  capacity: string;
+  ratePerSec: string;
+  trend: "up" | "down" | "flat";
+}
+
+/** 一行建筑（`if_core::snapshot::BuildingView`）。 */
+export interface BuildingView {
+  defId: string;
+  name: string;
+  tier: number;
+  level: number;
+  count: number;
+  enabled: boolean;
+  outputPerSec: string;
+  buildCost: string;
+  upgradeCost: string;
+  maxLevel: number;
+  maxCount: number;
+}
+
 /** 引擎快照，字段与 `if_core::Snapshot` 一一对应（Rust 侧 serde camelCase）。 */
 export interface Snapshot {
   rev: number;
@@ -43,6 +69,9 @@ export interface Snapshot {
   paused: boolean;
   speed: number;
   playSeconds: number;
+  money: string;
+  resources: ResourceView[];
+  buildings: BuildingView[];
   uptimeSec: number;
   tickIntervalMs: number;
   engineThread: string;
@@ -83,6 +112,7 @@ export interface BootReport {
   recoveredFromBackup: boolean;
   recoveryReason: string | null;
   offline: OfflineReport | null;
+  offlineProduced: [string, string][];
   schemaVersion: number;
   logFile: string | null;
   startedAtMs: number;
@@ -102,6 +132,17 @@ export const setSpeed = (speed: number) => invoke<Ack>("engine_speed", { speed }
 
 /** 手动存档：投递后立即返回，落盘结果通过快照的 `save` 状态体现。 */
 export const saveNow = () => invoke<Ack>("save_now");
+
+/** 建造建筑。 */
+export const buildBuilding = (defId: string, count: number) =>
+  invoke<Ack>("building_build", { defId, count });
+
+/** 升级建筑。 */
+export const upgradeBuilding = (defId: string) => invoke<Ack>("building_upgrade", { defId });
+
+/** 启用 / 停用建筑。 */
+export const toggleBuilding = (defId: string, enabled: boolean) =>
+  invoke<Ack>("building_toggle", { defId, enabled });
 
 export const hideWindow = () => invoke<void>("window_hide");
 

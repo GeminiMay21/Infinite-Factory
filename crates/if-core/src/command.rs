@@ -66,6 +66,23 @@ pub enum EngineCommand {
         wait: bool,
         reply: Option<Sender<Ack>>,
     },
+    /// 建造建筑。
+    BuildBuilding {
+        def_id: String,
+        count: u32,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 升级建筑。
+    UpgradeBuilding {
+        def_id: String,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 启用 / 停用建筑。
+    SetBuildingEnabled {
+        def_id: String,
+        enabled: bool,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

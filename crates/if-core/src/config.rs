@@ -13,13 +13,18 @@
 
 use std::{collections::BTreeSet, error::Error, fmt};
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+use crate::defs::{BuildingFile, GameDefs, RecipeFile, ResourceFile};
 
 /// 当前支持的配置结构版本。结构变更必须 +1，并保证旧存档可迁移或可读。
 pub const CONFIG_VERSION: u32 = 1;
 
-/// 编译期嵌入的 `eras.json` 原文。
+/// 编译期嵌入的配置文本。构建产物自带配置，不依赖外部文件（防篡改/防丢失）。
 const ERAS_JSON: &str = include_str!("../../../assets/config/eras.json");
+const RESOURCES_JSON: &str = include_str!("../../../assets/config/resources.json");
+const BUILDINGS_JSON: &str = include_str!("../../../assets/config/buildings.json");
+const RECIPES_JSON: &str = include_str!("../../../assets/config/recipes.json");
 
 /// 一条配置错误：文件 + 字段路径 + 可读原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -265,31 +270,71 @@ impl EraConfig {
     }
 }
 
-/// 全局配置。P1 只有 `eras`，后续配置以「字段 + 校验 + 访问器」的方式逐个加入。
+/// 全局配置：时间轴的 `eras` + 玩法的 `defs`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     eras: EraConfig,
+    defs: GameDefs,
 }
 
 impl Config {
-    /// 加载编译期嵌入的配置。启动时调用一次；失败即为致命错误（拒绝启动）。
+    /// 加载编译期嵌入的全部配置。启动时调用一次；失败即为致命错误（拒绝启动）。
     pub fn embedded() -> Result<Self, Vec<ConfigError>> {
-        Self::from_eras_json(ERAS_JSON)
+        Self::from_parts(ERAS_JSON, RESOURCES_JSON, BUILDINGS_JSON, RECIPES_JSON)
     }
 
-    /// 从 JSON 文本加载（测试与热重载共用同一条校验路径）。
-    pub fn from_eras_json(text: &str) -> Result<Self, Vec<ConfigError>> {
-        let eras: EraConfig = serde_json::from_str(text).map_err(|error| {
-            vec![ConfigError::new(
-                "eras.json",
-                format!("$（第 {} 行第 {} 列）", error.line(), error.column()),
-                error.to_string(),
-            )]
-        })?;
+    /// 从四份 JSON 文本加载（测试与热重载共用同一条校验路径）。
+    pub fn from_parts(
+        eras_json: &str,
+        resources_json: &str,
+        buildings_json: &str,
+        recipes_json: &str,
+    ) -> Result<Self, Vec<ConfigError>> {
+        let mut errors = Vec::new();
 
-        let errors = eras.validate();
+        let eras: Option<EraConfig> = parse_json("eras.json", eras_json, &mut errors);
+        if let Some(eras) = &eras {
+            errors.extend(eras.validate());
+        }
+
+        let resources: Option<ResourceFile> =
+            parse_json("resources.json", resources_json, &mut errors);
+        let buildings: Option<BuildingFile> =
+            parse_json("buildings.json", buildings_json, &mut errors);
+        let recipes: Option<RecipeFile> = parse_json("recipes.json", recipes_json, &mut errors);
+
+        let defs = match (resources, buildings, recipes) {
+            (Some(resources), Some(buildings), Some(recipes)) => {
+                match GameDefs::new(resources, buildings, recipes) {
+                    Ok(defs) => Some(defs),
+                    Err(mut def_errors) => {
+                        errors.append(&mut def_errors);
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
+
+        match (eras, defs) {
+            (Some(eras), Some(defs)) if errors.is_empty() => Ok(Self { eras, defs }),
+            _ => Err(errors),
+        }
+    }
+
+    /// 只加载 `eras.json`（时间/存档相关的测试与迁移场景使用）。
+    pub fn from_eras_json(text: &str) -> Result<Self, Vec<ConfigError>> {
+        let mut errors = Vec::new();
+        let eras: Option<EraConfig> = parse_json("eras.json", text, &mut errors);
+        let Some(eras) = eras else {
+            return Err(errors);
+        };
+        errors.extend(eras.validate());
         if errors.is_empty() {
-            Ok(Self { eras })
+            Ok(Self {
+                eras,
+                defs: GameDefs::empty(),
+            })
         } else {
             Err(errors)
         }
@@ -302,6 +347,29 @@ impl Config {
 
     pub fn eras(&self) -> &EraConfig {
         &self.eras
+    }
+
+    pub fn defs(&self) -> &GameDefs {
+        &self.defs
+    }
+}
+
+/// 解析一份配置；失败时记录文件名、行列与原因，并返回 `None`。
+fn parse_json<T: DeserializeOwned>(
+    file: &'static str,
+    text: &str,
+    errors: &mut Vec<ConfigError>,
+) -> Option<T> {
+    match serde_json::from_str(text) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            errors.push(ConfigError::new(
+                file,
+                format!("$（第 {} 行第 {} 列）", error.line(), error.column()),
+                error.to_string(),
+            ));
+            None
+        }
     }
 }
 

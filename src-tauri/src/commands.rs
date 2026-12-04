@@ -84,6 +84,35 @@ pub async fn save_now(state: State<'_, SharedEngine>) -> Result<Ack, String> {
     Ok(state.0.save_now(SaveReason::Manual, false))
 }
 
+/// 建造建筑（`count` 座）。失败时返回带错误码的回执（E_FUNDS / E_MATERIAL / E_CAPACITY）。
+#[tauri::command]
+pub async fn building_build(
+    state: State<'_, SharedEngine>,
+    def_id: String,
+    count: u32,
+) -> Result<Ack, String> {
+    Ok(state.0.build_building(&def_id, count))
+}
+
+/// 升级建筑。
+#[tauri::command]
+pub async fn building_upgrade(
+    state: State<'_, SharedEngine>,
+    def_id: String,
+) -> Result<Ack, String> {
+    Ok(state.0.upgrade_building(&def_id))
+}
+
+/// 启用 / 停用建筑。
+#[tauri::command]
+pub async fn building_toggle(
+    state: State<'_, SharedEngine>,
+    def_id: String,
+    enabled: bool,
+) -> Result<Ack, String> {
+    Ok(state.0.set_building_enabled(&def_id, enabled))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "recipes": [
+    {
+      "id": "mine_iron",
+      "name": "开采铁矿",
+      "inputs": [],
+      "outputs": [{ "res": "iron_ore", "amount": "1" }],
+      "cycleSec": 2.0,
+      "building": "iron_mine"
+    },
+    {
+      "id": "mine_coal",
+      "name": "开采煤炭",
+      "inputs": [],
+      "outputs": [{ "res": "coal", "amount": "1" }],
+      "cycleSec": 3.0,
+      "building": "coal_mine"
+    },
+    {
+      "id": "smelt_iron",
+      "name": "冶炼铁锭",
+      "inputs": [
+        { "res": "iron_ore", "amount": "2" },
+        { "res": "coal", "amount": "1" }
+      ],
+      "outputs": [{ "res": "iron_ingot", "amount": "1" }],
+      "cycleSec": 4.0,
+      "building": "smelter"
+    },
+    {
+      "id": "make_steel",
+      "name": "精炼钢材",
+      "inputs": [{ "res": "iron_ingot", "amount": "2" }],
+      "outputs": [{ "res": "steel", "amount": "1" }],
+      "cycleSec": 6.0,
+      "building": "steel_mill"
+    }
+  ]
+}

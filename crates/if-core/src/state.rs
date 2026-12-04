@@ -5,16 +5,22 @@
 //! - 只有一个所有者（引擎线程），其他线程只能读快照；
 //! - 存档 = 这个结构 + 版本化信封（见 `save.rs`），字段变更必须升 schema 版本。
 //!
-//! P1 的状态只有时间、速度、暂停与元数据；P2 起资源/设备/科技等子系统
-//! 以字段形式逐个加入，每个字段都必须能从旧存档迁移（serde default）。
+//! v2 起加入资金、资源库存与生产建筑；P3 起继续加电网与仓储。
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+use crate::{defs::GameDefs, num::Dec};
 
 /// 允许的时间倍率。锁定集合而不是任意浮点，避免玩家改注册表破坏确定性。
 pub const SPEEDS: [f64; 4] = [1.0, 2.0, 5.0, 10.0];
 
 /// 默认倍率。
 pub const DEFAULT_SPEED: f64 = 1.0;
+
+/// 新游戏初始资金。
+pub const STARTING_MONEY: u64 = 2_000;
 
 /// 判断倍率是否合法。
 pub fn is_valid_speed(speed: f64) -> bool {
@@ -36,6 +42,33 @@ fn normalize_speed(speed: f64) -> f64 {
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
         .unwrap_or(DEFAULT_SPEED)
+}
+
+/// 一座建筑（同一定义的所有副本共享等级，`count` 表示座数）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingState {
+    /// 实例 id（存档内唯一，展示与命令寻址用）。
+    pub id: u64,
+    pub def_id: String,
+    #[serde(default = "default_level")]
+    pub level: u32,
+    #[serde(default = "default_count")]
+    pub count: u32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_level() -> u32 {
+    1
+}
+
+fn default_count() -> u32 {
+    1
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// 一局游戏的完整状态根。
@@ -65,6 +98,18 @@ pub struct GameState {
 
     /// 引擎节拍累计（诊断用，跨存档保留）。
     pub tick: u64,
+
+    /// 资金。
+    pub money: Dec,
+
+    /// 资源库存（资源 id → 数量）。负库存不允许存在。
+    pub inventory: BTreeMap<String, Dec>,
+
+    /// 生产建筑。
+    pub buildings: Vec<BuildingState>,
+
+    /// 下一个建筑实例 id。
+    pub next_building_id: u64,
 }
 
 impl Default for GameState {
@@ -78,12 +123,16 @@ impl Default for GameState {
             paused: false,
             last_seen_wall_ms: 0,
             tick: 0,
+            money: Dec::ZERO,
+            inventory: BTreeMap::new(),
+            buildings: Vec::new(),
+            next_building_id: 1,
         }
     }
 }
 
 impl GameState {
-    /// 新开一局：从第 1 年 1 月 1 日 0 点开始。
+    /// 新开一局：从第 1 年 1 月 1 日 0 点开始，带初始资金。
     pub fn new(now_wall_ms: u64, seed: u64) -> Self {
         Self {
             created_at_ms: if now_wall_ms == 0 { 1 } else { now_wall_ms },
@@ -94,13 +143,70 @@ impl GameState {
             paused: false,
             last_seen_wall_ms: now_wall_ms,
             tick: 0,
+            money: Dec::from_u64(STARTING_MONEY),
+            inventory: BTreeMap::new(),
+            buildings: Vec::new(),
+            next_building_id: 1,
         }
+    }
+
+    /// 新开一局并发放配置里的开局建筑。
+    pub fn starter(defs: &GameDefs, now_wall_ms: u64, seed: u64) -> Self {
+        let mut state = Self::new(now_wall_ms, seed);
+        for start in defs.starting() {
+            state.add_building(&start.building, start.count);
+        }
+        state
+    }
+
+    /// 追加建筑（同定义合并座数）。返回实例 id。
+    pub fn add_building(&mut self, def_id: &str, count: u32) -> u64 {
+        if let Some(existing) = self
+            .buildings
+            .iter_mut()
+            .find(|building| building.def_id == def_id)
+        {
+            existing.count = existing.count.saturating_add(count);
+            return existing.id;
+        }
+        let id = self.next_building_id.max(1);
+        self.next_building_id = id.saturating_add(1);
+        self.buildings.push(BuildingState {
+            id,
+            def_id: def_id.to_string(),
+            level: 1,
+            count,
+            enabled: true,
+        });
+        id
+    }
+
+    pub fn building(&self, def_id: &str) -> Option<&BuildingState> {
+        self.buildings
+            .iter()
+            .find(|building| building.def_id == def_id)
+    }
+
+    pub fn building_mut(&mut self, def_id: &str) -> Option<&mut BuildingState> {
+        self.buildings
+            .iter_mut()
+            .find(|building| building.def_id == def_id)
+    }
+
+    /// 资源数量（未记录视为 0）。
+    pub fn amount(&self, res: &str) -> Dec {
+        self.inventory.get(res).copied().unwrap_or(Dec::ZERO)
+    }
+
+    /// 设置资源数量（不做容量/非负检查，调用方负责）。
+    pub fn set_amount(&mut self, res: &str, amount: Dec) {
+        self.inventory.insert(res.to_string(), amount);
     }
 
     /// 推进一个节拍。
     ///
     /// - `dt`：现实秒。非有限值或非正数直接忽略，避免污染状态。
-    /// - 暂停时游戏时间不推进，但 `play_seconds` 也不计（暂停不算游玩）。
+    /// - 暂停时游戏时间不推进，`play_seconds` 也不计（暂停不算游玩）。
     pub fn advance(&mut self, dt: f64) {
         if self.paused || !dt.is_finite() || dt <= 0.0 {
             return;
@@ -126,7 +232,7 @@ impl GameState {
     /// 读取时的容错修正。返回是否发生了修正。
     ///
     /// 存档是外部输入（可能被手改、可能来自旧版本），所以加载后必须清洗：
-    /// 时间不能为负/NaN，倍率必须在白名单内，节拍计数不能倒退。
+    /// 时间不能为负/NaN，倍率必须在白名单内，库存不能为负。
     pub fn sanitize(&mut self) -> bool {
         let mut changed = false;
         if !self.game_seconds.is_finite() || self.game_seconds < 0.0 {
@@ -143,6 +249,36 @@ impl GameState {
         }
         if self.last_seen_wall_ms > i64::MAX as u64 {
             self.last_seen_wall_ms = 0;
+            changed = true;
+        }
+        if !self.money.is_zero() && (self.money < Dec::ZERO || !self.money.mantissa().is_finite()) {
+            self.money = Dec::ZERO;
+            changed = true;
+        }
+        for amount in self.inventory.values_mut() {
+            if *amount < Dec::ZERO || !amount.mantissa().is_finite() {
+                *amount = Dec::ZERO;
+                changed = true;
+            }
+        }
+        for building in &mut self.buildings {
+            if building.level == 0 {
+                building.level = 1;
+                changed = true;
+            }
+            if building.count == 0 {
+                building.count = 1;
+                changed = true;
+            }
+        }
+        let max_id = self
+            .buildings
+            .iter()
+            .map(|building| building.id)
+            .max()
+            .unwrap_or(0);
+        if self.next_building_id <= max_id {
+            self.next_building_id = max_id + 1;
             changed = true;
         }
         changed
@@ -162,6 +298,29 @@ impl GameState {
         if self.created_at_ms > i64::MAX as u64 || self.last_seen_wall_ms > i64::MAX as u64 {
             return Err("时间戳超出范围");
         }
+        if !self.money.mantissa().is_finite() || self.money < Dec::ZERO {
+            return Err("money 非法");
+        }
+        for (res, amount) in &self.inventory {
+            if res.trim().is_empty() {
+                return Err("inventory 中存在空资源 id");
+            }
+            if !amount.mantissa().is_finite() || *amount < Dec::ZERO {
+                return Err("库存数量非法");
+            }
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for building in &self.buildings {
+            if building.id == 0 || !ids.insert(building.id) {
+                return Err("建筑实例 id 重复或为 0");
+            }
+            if building.def_id.trim().is_empty() {
+                return Err("建筑缺少定义 id");
+            }
+            if building.level == 0 || building.count == 0 {
+                return Err("建筑等级或数量为 0");
+            }
+        }
         Ok(())
     }
 
@@ -174,6 +333,7 @@ impl GameState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
 
     #[test]
     fn advance_accumulates_by_speed() {
@@ -218,22 +378,65 @@ mod tests {
             game_seconds: -5.0,
             play_seconds: f64::NAN,
             speed: 3.7,
+            money: Dec::from_i64(-1),
             ..GameState::default()
         };
+        state.inventory.insert("ore".into(), Dec::from_i64(-3));
         assert!(state.sanitize());
         assert_eq!(state.game_seconds, 0.0);
         assert_eq!(state.play_seconds, 0.0);
         assert!(is_valid_speed(state.speed));
+        assert_eq!(state.money, Dec::ZERO);
+        assert_eq!(state.amount("ore"), Dec::ZERO);
         assert!(state.validate().is_ok());
     }
 
     #[test]
-    fn new_state_starts_at_epoch() {
+    fn new_state_starts_with_money_and_epoch() {
         let state = GameState::new(1234, 42);
         assert_eq!(state.game_seconds, 0.0);
         assert_eq!(state.created_at_ms, 1234);
         assert_eq!(state.seed, 42);
         assert_eq!(state.speed, DEFAULT_SPEED);
         assert!(!state.paused);
+        assert_eq!(state.money, Dec::from_u64(STARTING_MONEY));
+        assert!(state.buildings.is_empty());
+    }
+
+    #[test]
+    fn starter_grants_configured_buildings() {
+        let config = Config::embedded().expect("config");
+        let state = GameState::starter(config.defs(), 1_000, 1);
+        assert_eq!(state.buildings.len(), 3);
+        assert_eq!(state.building("iron_mine").map(|b| b.count), Some(1));
+        assert_eq!(state.building("smelter").map(|b| b.level), Some(1));
+        assert!(state.validate().is_ok());
+    }
+
+    #[test]
+    fn add_building_merges_same_definition() {
+        let mut state = GameState::new(1_000, 1);
+        let first = state.add_building("iron_mine", 1);
+        let second = state.add_building("iron_mine", 2);
+        assert_eq!(first, second);
+        assert_eq!(state.building("iron_mine").unwrap().count, 3);
+        assert_eq!(state.buildings.len(), 1);
+    }
+
+    #[test]
+    fn negative_money_is_invalid() {
+        let mut state = GameState::new(1_000, 1);
+        state.money = Dec::from_i64(-5);
+        assert!(state.validate().is_err());
+    }
+
+    #[test]
+    fn duplicate_building_ids_are_invalid() {
+        let mut state = GameState::new(1_000, 1);
+        state.add_building("a", 1);
+        let mut duplicate = state.buildings[0].clone();
+        duplicate.def_id = "b".into();
+        state.buildings.push(duplicate);
+        assert!(state.validate().is_err());
     }
 }

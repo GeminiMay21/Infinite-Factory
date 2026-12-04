@@ -19,8 +19,8 @@ use std::{
 };
 
 use if_core::{
-    catch_up, Config, Engine, EngineConfig, EngineHandle, EngineSession, GameState, OfflineReport,
-    SaveReason, SaveSink, DEFAULT_OFFLINE_CAP_SECONDS,
+    catch_up_factory, Config, Engine, EngineConfig, EngineHandle, EngineSession, GameState,
+    OfflineReport, SaveReason, SaveSink, DEFAULT_OFFLINE_CAP_SECONDS,
 };
 use if_store::{FileStore, LoadOutcome, StoreHandle};
 use serde::Serialize;
@@ -41,6 +41,8 @@ pub struct BootReport {
     pub recovered_from_backup: bool,
     pub recovery_reason: Option<String>,
     pub offline: Option<OfflineReport>,
+    /// 离线补算期间的产出摘要（资源 id → 已格式化数量）。
+    pub offline_produced: Vec<(String, String)>,
     pub schema_version: u32,
     pub log_file: Option<String>,
     pub started_at_ms: u64,
@@ -78,6 +80,9 @@ pub fn run() {
             commands::engine_pause,
             commands::engine_speed,
             commands::save_now,
+            commands::building_build,
+            commands::building_upgrade,
+            commands::building_toggle,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,
@@ -123,6 +128,7 @@ fn boot(app: &tauri::AppHandle) -> Result<BootReport, Box<dyn Error>> {
     let mut save_loaded = false;
     let mut recovery = None;
     let mut offline = None;
+    let mut offline_produced: Vec<(String, String)> = Vec::new();
 
     match store.load_with_recovery() {
         Ok(LoadOutcome {
@@ -153,7 +159,13 @@ fn boot(app: &tauri::AppHandle) -> Result<BootReport, Box<dyn Error>> {
                 ));
                 recovery = Some(info);
             }
-            let report = catch_up(&mut state, now, DEFAULT_OFFLINE_CAP_SECONDS);
+            let offline_outcome = catch_up_factory(
+                &mut state,
+                config.defs(),
+                now,
+                DEFAULT_OFFLINE_CAP_SECONDS,
+            );
+            let report = offline_outcome.report;
             if report.is_empty() {
                 log("离线补算：无间隔或处于暂停，未推进");
             } else {
@@ -163,17 +175,35 @@ fn boot(app: &tauri::AppHandle) -> Result<BootReport, Box<dyn Error>> {
                     report.simulated_seconds,
                     if report.capped { "（已截断）" } else { "" }
                 ));
+                if offline_outcome.has_production() {
+                    let summary: Vec<String> = offline_outcome
+                        .production
+                        .produced
+                        .iter()
+                        .map(|(res, amount)| format!("{res} {}", amount.format()))
+                        .collect();
+                    offline_produced = offline_outcome
+                        .production
+                        .produced
+                        .iter()
+                        .map(|(res, amount)| (res.clone(), amount.format()))
+                        .collect();
+                    log(format!("离线产出：{}", summary.join("、")));
+                }
                 offline = Some(report);
             }
         }
         Ok(LoadOutcome { save: None, .. }) => {
             let seed = seed_from_now(now);
-            state = GameState::new(now, seed);
-            log(format!("没有存档，开始新游戏：种子 {seed}"));
+            state = GameState::starter(config.defs(), now, seed);
+            log(format!(
+                "没有存档，开始新游戏：种子 {seed}，开局建筑 {} 座",
+                state.buildings.len()
+            ));
         }
         Err(error) => {
             let seed = seed_from_now(now);
-            state = GameState::new(now, seed);
+            state = GameState::starter(config.defs(), now, seed);
             log(format!("存档加载失败（{error}），以新游戏启动"));
         }
     }
@@ -212,6 +242,7 @@ fn boot(app: &tauri::AppHandle) -> Result<BootReport, Box<dyn Error>> {
         recovered_from_backup: recovery.is_some(),
         recovery_reason: recovery.map(|info| info.reason),
         offline,
+        offline_produced,
         schema_version: if_core::STATE_SCHEMA_VERSION,
         log_file: logging::log_file().map(|path| path.display().to_string()),
         started_at_ms: now,

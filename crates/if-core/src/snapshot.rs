@@ -4,17 +4,57 @@
 //! 读侧（IPC / 托盘 / 看门狗）只读快照，不加锁、不阻塞引擎。
 //!
 //! 快照是**投影**，不是权威状态：它包含 UI 需要的展示字段与存储状态，
-//! 但不包含任何可写句柄。缺字段时 UI 显示 "——"，绝不自己算。
+//! 但不包含任何可写句柄。数值一律以格式化字符串下发，前端不做权威运算。
 
 use serde::Serialize;
 
-use crate::calendar::Calendar;
-use crate::offline::OfflineReport;
-use crate::save::{SaveStatus, STATE_SCHEMA_VERSION};
-use crate::state::GameState;
+use crate::{
+    calendar::Calendar,
+    defs::GameDefs,
+    num::Dec,
+    offline::OfflineReport,
+    production,
+    save::{SaveStatus, STATE_SCHEMA_VERSION},
+    state::GameState,
+};
 
 /// 引擎启动、尚未发布第一帧时用的占位快照（rev = 0）。
 pub const INITIAL_ERA: &str = "工业纪元";
+
+/// 一行资源。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceView {
+    pub id: String,
+    pub name: String,
+    pub unit: String,
+    pub amount: String,
+    pub capacity: String,
+    /// 净速率（单位/游戏秒），已格式化。
+    pub rate_per_sec: String,
+    /// `up` / `down` / `flat`。
+    pub trend: String,
+}
+
+/// 一行建筑。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingView {
+    pub def_id: String,
+    pub name: String,
+    pub tier: u32,
+    pub level: u32,
+    pub count: u32,
+    pub enabled: bool,
+    /// 当前产能（主产出/游戏秒），已格式化。
+    pub output_per_sec: String,
+    /// 建造下一座的成本文案。
+    pub build_cost: String,
+    /// 升级成本文案；满级时为 `"已满级"`。
+    pub upgrade_cost: String,
+    pub max_level: u32,
+    pub max_count: u32,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +81,12 @@ pub struct Snapshot {
     pub speed: f64,
     /// 累计游玩时长（现实秒）。
     pub play_seconds: f64,
+    /// 资金（已格式化）。
+    pub money: String,
+    /// 资源列表（按配置顺序）。
+    pub resources: Vec<ResourceView>,
+    /// 建筑列表（按配置顺序，未建造的也会出现，`count = 0`）。
+    pub buildings: Vec<BuildingView>,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -86,6 +132,9 @@ impl Snapshot {
             paused: false,
             speed: 1.0,
             play_seconds: 0.0,
+            money: "0".to_string(),
+            resources: Vec::new(),
+            buildings: Vec::new(),
             uptime_sec: 0.0,
             tick_interval_ms: 0,
             engine_thread: String::from("if-engine"),
@@ -96,9 +145,84 @@ impl Snapshot {
     }
 
     /// 由当前状态构建快照。
-    pub fn build(state: &GameState, calendar: &Calendar, meta: SnapshotMeta<'_>) -> Self {
+    pub fn build(
+        state: &GameState,
+        calendar: &Calendar,
+        defs: &GameDefs,
+        meta: SnapshotMeta<'_>,
+    ) -> Self {
         let date = calendar.date_at(state.game_seconds);
         let era = calendar.era_at(state.game_seconds);
+        let rates = production::solve_rates(state, defs);
+        let net = production::net_rates(defs, &rates);
+
+        let resources = defs
+            .resources()
+            .iter()
+            .map(|resource| {
+                let rate = net.get(&resource.id).copied().unwrap_or(0.0);
+                ResourceView {
+                    id: resource.id.clone(),
+                    name: resource.name.clone(),
+                    unit: resource.unit.clone(),
+                    amount: state.amount(&resource.id).format(),
+                    capacity: defs.capacity(&resource.id).format(),
+                    rate_per_sec: Dec::from_f64(rate).format(),
+                    trend: if rate > 1e-9 {
+                        "up"
+                    } else if rate < -1e-9 {
+                        "down"
+                    } else {
+                        "flat"
+                    }
+                    .to_string(),
+                }
+            })
+            .collect();
+
+        let buildings = defs
+            .buildings()
+            .iter()
+            .map(|def| {
+                let current = state.building(&def.id);
+                let count = current.map(|building| building.count).unwrap_or(0);
+                let level = current.map(|building| building.level).unwrap_or(1);
+                let enabled = current.map(|building| building.enabled).unwrap_or(false);
+
+                let output_per_sec = defs
+                    .recipe(&def.recipe)
+                    .map(|recipe| {
+                        let rate = production::capacity_rate(state, defs, recipe);
+                        let mut total = Dec::ZERO;
+                        for output in &recipe.outputs {
+                            total = total + output.amount * Dec::from_f64(rate);
+                        }
+                        total
+                    })
+                    .unwrap_or(Dec::ZERO);
+
+                BuildingView {
+                    def_id: def.id.clone(),
+                    name: def.name.clone(),
+                    tier: def.tier,
+                    level,
+                    count,
+                    enabled,
+                    output_per_sec: output_per_sec.format(),
+                    build_cost: format_cost(defs, &production::build_cost(def, count)),
+                    upgrade_cost: if current.is_some() && level < def.max_level {
+                        format_cost(defs, &production::upgrade_cost(def, level))
+                    } else if current.is_some() {
+                        "已满级".to_string()
+                    } else {
+                        // 未建造时展示"建造后升级"的参考成本。
+                        format_cost(defs, &production::upgrade_cost(def, 1))
+                    },
+                    max_level: def.max_level,
+                    max_count: def.max_count,
+                }
+            })
+            .collect();
 
         Self {
             rev: meta.rev,
@@ -116,6 +240,9 @@ impl Snapshot {
             paused: state.paused,
             speed: state.speed,
             play_seconds: state.play_seconds,
+            money: state.money.format(),
+            resources,
+            buildings,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),
@@ -126,22 +253,44 @@ impl Snapshot {
     }
 }
 
+/// 成本文案：`620 资金 · 40 铁锭`。
+fn format_cost(defs: &GameDefs, cost: &production::Cost) -> String {
+    let mut parts = Vec::new();
+    if !cost.money.is_zero() {
+        parts.push(format!("{} 资金", cost.money.format()));
+    }
+    for (res, amount) in &cost.resources {
+        let name = defs
+            .resource(res)
+            .map(|resource| resource.name.as_str())
+            .unwrap_or(res.as_str());
+        parts.push(format!("{} {name}", amount.format()));
+    }
+    if parts.is_empty() {
+        "免费".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Config;
 
     #[test]
-    fn build_projects_calendar_and_save_state() {
+    fn build_projects_calendar_resources_and_buildings() {
         let config = Config::embedded().expect("config");
         let calendar = Calendar::from_config(config.eras());
-        let mut state = GameState::new(1_000, 1);
+        let mut state = GameState::starter(config.defs(), 1_000, 1);
         state.game_seconds = 600.0; // 第 2 年
         state.set_speed(2.0);
+        state.set_amount("iron_ore", Dec::from_u64(150));
 
         let snapshot = Snapshot::build(
             &state,
             &calendar,
+            config.defs(),
             SnapshotMeta {
                 rev: 7,
                 uptime_sec: 1.5,
@@ -164,5 +313,39 @@ mod tests {
         assert_eq!(snapshot.speed, 2.0);
         assert_eq!(snapshot.save.writes, 3);
         assert_eq!(snapshot.engine_thread, "if-engine-test");
+        assert_eq!(snapshot.resources.len(), 4);
+        assert_eq!(snapshot.buildings.len(), 4);
+
+        let ore = snapshot
+            .resources
+            .iter()
+            .find(|resource| resource.id == "iron_ore")
+            .expect("iron ore");
+        assert_eq!(ore.amount, "150");
+        // 铁矿全部被冶炼厂吃掉，净速率为 0；煤有结余，趋势向上。
+        assert_eq!(ore.trend, "flat");
+        let coal = snapshot
+            .resources
+            .iter()
+            .find(|resource| resource.id == "coal")
+            .expect("coal");
+        assert_eq!(coal.trend, "up");
+
+        let smelter = snapshot
+            .buildings
+            .iter()
+            .find(|building| building.def_id == "smelter")
+            .expect("smelter");
+        assert_eq!(smelter.count, 1);
+        assert_eq!(smelter.level, 1);
+        assert!(smelter.build_cost.contains("资金"));
+
+        let steel_mill = snapshot
+            .buildings
+            .iter()
+            .find(|building| building.def_id == "steel_mill")
+            .expect("steel mill");
+        assert_eq!(steel_mill.count, 0);
+        assert_eq!(steel_mill.output_per_sec, "0");
     }
 }

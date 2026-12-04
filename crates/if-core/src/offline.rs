@@ -9,7 +9,11 @@
 
 use serde::Serialize;
 
-use crate::state::GameState;
+use crate::{
+    defs::GameDefs,
+    production::{self, StepReport},
+    state::GameState,
+};
 
 /// 默认离线补算上限：30 天。
 ///
@@ -126,6 +130,44 @@ pub fn catch_up(state: &mut GameState, now_wall_ms: u64, cap_seconds: f64) -> Of
     report
 }
 
+/// 一次离线补算的完整结果：时间 + 生产。
+#[derive(Debug, Clone)]
+pub struct OfflineOutcome {
+    pub report: OfflineReport,
+    /// 补算期间的产出/消耗账本。
+    pub production: StepReport,
+}
+
+impl OfflineOutcome {
+    /// 生产账本里是否有任何产出。
+    pub fn has_production(&self) -> bool {
+        self.production
+            .produced
+            .values()
+            .any(|amount| *amount > crate::num::Dec::ZERO)
+    }
+}
+
+/// 离线补算 + 生产结算。
+///
+/// 时间先由 [`catch_up`] 折算，再把这批游戏秒一次性喂给与在线相同的
+/// `production::advance()`。因为生产速率只依赖状态、不依赖绝对时间，
+/// 「先补时间再算生产」与「边补时间边算生产」等价——测试用同一函数对比验证。
+pub fn catch_up_factory(
+    state: &mut GameState,
+    defs: &GameDefs,
+    now_wall_ms: u64,
+    cap_seconds: f64,
+) -> OfflineOutcome {
+    let report = catch_up(state, now_wall_ms, cap_seconds);
+    let production = if report.simulated_seconds > 0.0 {
+        production::advance(state, defs, report.simulated_seconds)
+    } else {
+        StepReport::default()
+    };
+    OfflineOutcome { report, production }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +268,56 @@ mod tests {
         let mut state = state_at(1_000);
         let report = catch_up(&mut state, 1_000 + HOUR_MS, f64::NAN);
         assert!((report.simulated_seconds - 3600.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn offline_production_matches_online() {
+        use crate::config::Config;
+
+        let config = Config::embedded().expect("config");
+        let defs = config.defs();
+
+        let mut online = GameState::starter(defs, 1_000, 1);
+        for _ in 0..3600 {
+            online.game_seconds += 1.0;
+            production::advance(&mut online, defs, 1.0);
+        }
+
+        let mut offline = GameState::starter(defs, 1_000, 1);
+        offline.last_seen_wall_ms = 1_000;
+        let outcome = catch_up_factory(&mut offline, defs, 1_000 + HOUR_MS, DEFAULT_OFFLINE_CAP_SECONDS);
+
+        assert!((outcome.report.simulated_seconds - 3600.0).abs() < 1e-6);
+        assert!(outcome.has_production());
+        for res in ["iron_ore", "coal", "iron_ingot", "steel"] {
+            let a = online.amount(res);
+            let b = offline.amount(res);
+            assert!(
+                a.approx_eq(b, 1e-6),
+                "{res} 离线与在线不一致：{} vs {}",
+                a.to_wire(),
+                b.to_wire()
+            );
+        }
+    }
+
+    #[test]
+    fn paused_offline_skips_production_too() {
+        use crate::config::Config;
+
+        let config = Config::embedded().expect("config");
+        let mut state = GameState::starter(config.defs(), 1_000, 1);
+        state.paused = true;
+        state.last_seen_wall_ms = 1_000;
+
+        let outcome = catch_up_factory(
+            &mut state,
+            config.defs(),
+            1_000 + HOUR_MS,
+            DEFAULT_OFFLINE_CAP_SECONDS,
+        );
+        assert_eq!(outcome.report.simulated_seconds, 0.0);
+        assert!(!outcome.has_production());
+        assert_eq!(state.amount("iron_ingot"), crate::num::Dec::ZERO);
     }
 }

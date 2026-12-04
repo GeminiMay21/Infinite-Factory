@@ -23,6 +23,7 @@ use crate::{
     command::{Ack, EngineCommand},
     config::Config,
     offline::OfflineReport,
+    production,
     save::{SaveOutcome, SaveReason, SaveSink, SaveStatus},
     snapshot::{Snapshot, SnapshotMeta},
     state::GameState,
@@ -177,6 +178,32 @@ impl EngineHandle {
         })
     }
 
+    /// 建造建筑。
+    pub fn build_building(&self, def_id: &str, count: u32) -> Ack {
+        self.request(|reply| EngineCommand::BuildBuilding {
+            def_id: def_id.to_string(),
+            count,
+            reply,
+        })
+    }
+
+    /// 升级建筑。
+    pub fn upgrade_building(&self, def_id: &str) -> Ack {
+        self.request(|reply| EngineCommand::UpgradeBuilding {
+            def_id: def_id.to_string(),
+            reply,
+        })
+    }
+
+    /// 启用 / 停用建筑。
+    pub fn set_building_enabled(&self, def_id: &str, enabled: bool) -> Ack {
+        self.request(|reply| EngineCommand::SetBuildingEnabled {
+            def_id: def_id.to_string(),
+            enabled,
+            reply,
+        })
+    }
+
     /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
     fn request<F>(&self, build: F) -> Ack
     where
@@ -227,6 +254,7 @@ impl Drop for EngineHandle {
 pub struct Engine {
     state: GameState,
     calendar: Calendar,
+    game_config: Arc<Config>,
     shared: Arc<RwLock<Arc<Snapshot>>>,
     rx: Receiver<EngineCommand>,
     background: Arc<AtomicBool>,
@@ -272,9 +300,11 @@ impl Engine {
         let background = Arc::new(AtomicBool::new(false));
 
         let calendar = Calendar::from_config(session.config.eras());
+        let game_config = Arc::clone(&session.config);
         let engine = Engine {
             state: session.state,
             calendar,
+            game_config,
             shared: Arc::clone(&shared),
             rx,
             background: Arc::clone(&background),
@@ -345,6 +375,11 @@ impl Engine {
             last = now;
 
             self.state.advance(dt);
+            // 生产推进与时间推进必须用同一个游戏秒增量，否则离线与在线会分叉。
+            let game_dt = if self.state.paused { 0.0 } else { dt * self.state.speed };
+            if game_dt > 0.0 {
+                let _ = production::advance(&mut self.state, self.game_config.defs(), game_dt);
+            }
             // 节拍计数与暂停无关：它是"引擎还活着"的证据。游戏时间另由 `advance` 管。
             self.state.tick = self.state.tick.saturating_add(1);
             self.maybe_autosave();
@@ -407,6 +442,62 @@ impl Engine {
                 ControlFlow::Continue
             }
             EngineCommand::Quit => ControlFlow::Break,
+            EngineCommand::BuildBuilding {
+                def_id,
+                count,
+                reply,
+            } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    production::try_build(state, config.defs(), &def_id, count)
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::UpgradeBuilding { def_id, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    production::try_upgrade(state, config.defs(), &def_id)
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::SetBuildingEnabled {
+                def_id,
+                enabled,
+                reply,
+            } => {
+                let ack = self.mutate(|state| {
+                    if production::try_toggle(state, &def_id, enabled) {
+                        Ok(())
+                    } else {
+                        Err(production::ProductionError {
+                            code: "E_INVALID",
+                            message: format!("尚未建造：{def_id}"),
+                        })
+                    }
+                });
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+        }
+    }
+
+    /// 执行一次会改变玩法状态的操作：成功则发布新快照并返回 `ok`；
+    /// 失败返回错误码，**不改变状态**。
+    fn mutate<F, T>(&mut self, operation: F) -> Ack
+    where
+        F: FnOnce(&mut GameState) -> Result<T, production::ProductionError>,
+    {
+        match operation(&mut self.state) {
+            Ok(_) => {
+                self.publish();
+                Ack::ok(self.rev)
+            }
+            Err(error) => {
+                eprintln!("[if-core] 操作被拒绝：{error}");
+                Ack::rejected_with(self.rev, error.code)
+            }
         }
     }
 
@@ -478,6 +569,7 @@ impl Engine {
         let snapshot = Snapshot::build(
             &self.state,
             &self.calendar,
+            self.game_config.defs(),
             SnapshotMeta {
                 rev: self.rev,
                 uptime_sec: self.started.elapsed().as_secs_f64(),

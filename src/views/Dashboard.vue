@@ -29,6 +29,12 @@ function formatClock(ms: number): string {
   return new Date(ms).toLocaleString("zh-CN", { hour12: false });
 }
 
+function trendLabel(trend: "up" | "down" | "flat"): string {
+  if (trend === "up") return "▲ 增长";
+  if (trend === "down") return "▼ 消耗";
+  return "＝ 平衡";
+}
+
 const stats = computed(() => {
   const current = snapshot.value;
   const currentSave = save.value;
@@ -165,11 +171,11 @@ async function onQuit(): Promise<void> {
   <div class="dashboard">
     <section class="card hero">
       <div class="hero-main">
-        <p class="eyebrow">P1 · 后台运行内核</p>
-        <h1>存档即承诺，挂机不断线</h1>
+        <p class="eyebrow">P2 · 基础生产与离线结算</p>
+        <h1>矿进炉，钢出线</h1>
         <p class="lede">
-          引擎在独立线程推进，存档由独立存储线程原子落盘。关窗只隐藏到托盘；退出前一定存档；
-          下次启动按现实时间补算离线，并在报告里说明补了多少。
+          铁矿石经冶炼成锭，再精炼为钢材；生产按事件边界推进，离线与在线走同一套求解器。
+          关掉窗口后产线继续跑，下次启动按现实时间补算并给出报告。
         </p>
       </div>
 
@@ -190,6 +196,9 @@ async function onQuit(): Promise<void> {
       折算为 {{ Math.floor(offline.simulatedSeconds) }} 游戏秒。
       <span v-if="offline.capped">离线补算已达上限（30 天），超出部分未计入。</span>
       <span v-if="offline.clockSkew">检测到系统时间回拨，本次未推进时间。</span>
+      <span v-if="boot && boot.offlineProduced.length > 0">
+        产出：{{ boot.offlineProduced.map(([id, amount]) => `${id} ${amount}`).join("、") }}。
+      </span>
     </p>
 
     <p v-if="boot?.recoveredFromBackup" class="banner banner--warn">
@@ -202,6 +211,59 @@ async function onQuit(): Promise<void> {
         <strong class="stat-value mono">{{ card.value }}</strong>
         <span class="stat-hint">{{ card.hint }}</span>
       </article>
+    </section>
+
+    <section class="card panel">
+      <header class="panel-head">
+        <h2>生产线</h2>
+        <span class="panel-tag">资金 {{ snapshot?.money ?? "——" }}</span>
+      </header>
+
+      <div class="resource-grid">
+        <article v-for="res in snapshot?.resources ?? []" :key="res.id" class="resource">
+          <span class="resource-name">{{ res.name }}</span>
+          <strong class="resource-amount mono">{{ res.amount }}</strong>
+          <span class="resource-meta">
+            <span class="trend" :class="`trend--${res.trend}`">{{ trendLabel(res.trend) }}</span>
+            <span class="mono">{{ res.ratePerSec }}/秒</span>
+            · 上限 {{ res.capacity }}
+          </span>
+        </article>
+      </div>
+
+      <ul class="building-list">
+        <li v-for="item in snapshot?.buildings ?? []" :key="item.defId" class="building">
+          <div class="building-main">
+            <span class="building-name">{{ item.name }}</span>
+            <span class="building-meta mono">
+              Lv.{{ item.level }} · ×{{ item.count }} · {{ item.outputPerSec }}/秒
+            </span>
+          </div>
+          <span class="building-cost">建造：{{ item.buildCost }}</span>
+          <span class="building-cost">升级：{{ item.upgradeCost }}</span>
+          <div class="building-actions">
+            <button class="btn btn--small" type="button" @click="engine.buildBuilding(item.defId, 1)">
+              建造
+            </button>
+            <button
+              class="btn btn--small"
+              type="button"
+              :disabled="item.count === 0"
+              @click="engine.upgradeBuilding(item.defId)"
+            >
+              升级
+            </button>
+            <button
+              class="btn btn--small"
+              type="button"
+              :disabled="item.count === 0"
+              @click="engine.toggleBuilding(item.defId, !item.enabled)"
+            >
+              {{ item.enabled ? "停用" : "启用" }}
+            </button>
+          </div>
+        </li>
+      </ul>
     </section>
 
     <section class="columns">
@@ -272,12 +334,12 @@ async function onQuit(): Promise<void> {
 
     <section class="card next">
       <div>
-        <p class="eyebrow">下一阶段 P2 · 基础生产与离线结算</p>
-        <h2>铁矿 → 铁锭 → 钢材，跑通第一条产线</h2>
+        <p class="eyebrow">下一阶段 P3 · 工业体系与可视化</p>
+        <h2>电网、仓储瓶颈与生产链图</h2>
       </div>
       <p class="next-body">
-        P1 已把「配置、日历、存档、离线、托盘、单实例」的地基打完。P2 接入 Dec 大数、
-        资源库存、建筑与配方求解器，让离线补算不再只推进时间，而是真正按生产链产出。
+        P2 打通了矿 → 锭 → 钢的求解与离线结算。P3 接入发电/耗电、仓储容量与溢出、
+        瓶颈分析与生产链图，让"为什么停产"一眼可见。
       </p>
     </section>
   </div>
@@ -416,6 +478,125 @@ async function onQuit(): Promise<void> {
 .stat-hint {
   color: var(--text-dim);
   font-size: 11.5px;
+}
+
+.resource-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.resource {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.resource-name {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.resource-amount {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.resource-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.trend {
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.trend--up {
+  color: var(--green);
+}
+
+.trend--down {
+  color: var(--amber);
+}
+
+.trend--flat {
+  color: var(--text-faint);
+}
+
+.building-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.building {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.building + .building {
+  border-top: 1px solid var(--border);
+}
+
+.building-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.building-name {
+  font-size: 13px;
+}
+
+.building-meta {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.building-cost {
+  color: var(--text-dim);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.building-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.btn--small {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
 }
 
 .columns {

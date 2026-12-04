@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "starting": [
+    { "building": "iron_mine", "count": 1 },
+    { "building": "coal_mine", "count": 1 },
+    { "building": "smelter", "count": 1 }
+  ],
+  "buildings": [
+    {
+      "id": "iron_mine",
+      "name": "铁矿场",
+      "tier": 1,
+      "recipe": "mine_iron",
+      "moneyCost": "120",
+      "resourceCosts": [],
+      "upgradeRatio": 1.15,
+      "maxCount": 20,
+      "maxLevel": 50
+    },
+    {
+      "id": "coal_mine",
+      "name": "煤矿场",
+      "tier": 1,
+      "recipe": "mine_coal",
+      "moneyCost": "140",
+      "resourceCosts": [],
+      "upgradeRatio": 1.15,
+      "maxCount": 20,
+      "maxLevel": 50
+    },
+    {
+      "id": "smelter",
+      "name": "冶炼厂",
+      "tier": 1,
+      "recipe": "smelt_iron",
+      "moneyCost": "260",
+      "resourceCosts": [{ "res": "iron_ore", "amount": "20" }],
+      "upgradeRatio": 1.18,
+      "maxCount": 20,
+      "maxLevel": 50
+    },
+    {
+      "id": "steel_mill",
+      "name": "炼钢厂",
+      "tier": 2,
+      "recipe": "make_steel",
+      "moneyCost": "620",
+      "resourceCosts": [{ "res": "iron_ingot", "amount": "40" }],
+      "upgradeRatio": 1.2,
+      "maxCount": 20,
+      "maxLevel": 50
+    }
+  ]
+}

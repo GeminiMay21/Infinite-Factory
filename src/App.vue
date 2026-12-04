@@ -38,6 +38,8 @@ const gameDate = computed(() => {
 
 const era = computed(() => engine.snapshot?.eraName ?? "——");
 
+const money = computed(() => engine.snapshot?.money ?? "——");
+
 const speedLabel = computed(() => {
   const speed = engine.snapshot?.speed ?? 1;
   return `${speed}×`;
@@ -88,14 +90,14 @@ const statusClass = computed(() => ({
           <small>Dashboard</small>
         </button>
         <p class="rail-note">
-          工厂 / 生产链 / 科技 / 市场 / 文明 / 档案等页面，按计划 P2–P7 接入真实数据后逐个开放。
+          工厂 / 生产链 / 科技 / 市场 / 文明 / 档案等页面，按计划 P3–P7 接入真实数据后逐个开放。
         </p>
       </nav>
 
       <div class="rail-foot">
         <span class="dot" :class="{ 'dot--live': engine.connected }" />
         <span class="mono">{{ engine.status?.engineThread ?? "if-engine" }}</span>
-        <span class="rail-version">v0.1.0 · P1</span>
+        <span class="rail-version">v0.1.0 · P2</span>
       </div>
     </aside>
 
@@ -116,6 +118,10 @@ const statusClass = computed(() => ({
         <div class="topbar-cell">
           <span>倍率</span>
           <strong class="mono">{{ speedLabel }}</strong>
+        </div>
+        <div class="topbar-cell">
+          <span>资金</span>
+          <strong class="mono">{{ money }}</strong>
         </div>
         <div class="topbar-spacer" />
         <span class="pill" :class="saveClass">

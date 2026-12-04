@@ -10,6 +10,7 @@ use std::{
 };
 
 use if_core::{
+    num::Dec,
     save::{SaveReason, SaveSink},
     GameState,
 };
@@ -51,6 +52,9 @@ fn sample_state(seconds: f64) -> GameState {
     state.set_speed(5.0);
     state.tick = 12;
     state.last_seen_wall_ms = 1_700_000_000_000;
+    // v2 字段也要参与往返：库存、建筑、资金。
+    state.set_amount("iron_ore", Dec::from_u64(42));
+    state.add_building("iron_mine", 2);
     state
 }
 
