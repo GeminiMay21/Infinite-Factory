@@ -258,14 +258,14 @@ fn refresh_modifiers(state: &mut GameState, config: &Config) {
     region::apply_bonuses(state, config.regions());
 }
 
-/// 模拟玩家卖货：库存超过 60% 就卖掉超出部分。
+/// 模拟玩家卖货：库存超过 15% 就卖掉超出部分（活跃玩家会尽早回笼现金）。
 fn seller(state: &mut GameState, defs: &if_core::GameDefs) {
     for resource in defs.resources() {
         let capacity = defs.capacity(&resource.id);
         if capacity <= if_core::Dec::ZERO {
             continue;
         }
-        let threshold = capacity * if_core::Dec::from_f64(0.6);
+        let threshold = capacity * if_core::Dec::from_f64(0.15);
         let amount = state.amount(&resource.id);
         if amount > threshold {
             let excess = amount - threshold;
