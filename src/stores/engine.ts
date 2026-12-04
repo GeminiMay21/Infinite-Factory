@@ -2,6 +2,8 @@ import { defineStore } from "pinia";
 import { ref, shallowRef } from "vue";
 
 import {
+  aiObjective as invokeAiObjective,
+  aiToggle as invokeAiToggle,
   automationDelete as invokeAutomationDelete,
   automationToggle as invokeAutomationToggle,
   automationUpsert as invokeAutomationUpsert,
@@ -12,6 +14,7 @@ import {
   permanentBuy as invokePermanentBuy,
   prestigeExecute as invokePrestigeExecute,
   prestigePreview as invokePrestigePreview,
+  regionUnlock as invokeRegionUnlock,
   researchCancel as invokeResearchCancel,
   researchEnqueue as invokeResearchEnqueue,
   saveNow as invokeSaveNow,
@@ -21,6 +24,7 @@ import {
   toggleBuilding as invokeToggle,
   upgradeBuilding as invokeUpgrade,
   type Ack,
+  type AiObjective,
   type AutomationRuleInput,
   type BootReport,
   type EngineStatus,
@@ -231,6 +235,18 @@ export const useEngineStore = defineStore("engine", () => {
     await runAction(invokePermanentBuy(id));
   }
 
+  async function setAiEnabled(enabled: boolean): Promise<void> {
+    await runAction(invokeAiToggle(enabled));
+  }
+
+  async function setAiObjective(objective: AiObjective): Promise<void> {
+    await runAction(invokeAiObjective(objective));
+  }
+
+  async function unlockRegion(id: string): Promise<void> {
+    await runAction(invokeRegionUnlock(id));
+  }
+
   return {
     snapshot,
     status,
@@ -259,5 +275,8 @@ export const useEngineStore = defineStore("engine", () => {
     previewPrestige,
     executePrestige,
     buyPermanent,
+    setAiEnabled,
+    setAiObjective,
+    unlockRegion,
   };
 });

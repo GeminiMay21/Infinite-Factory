@@ -38,6 +38,7 @@ pub mod market;
 pub mod num;
 pub mod offline;
 pub mod production;
+pub mod region;
 pub mod save;
 pub mod snapshot;
 pub mod state;
@@ -59,6 +60,7 @@ pub use production::{
     advance as advance_production, build_cost, capacity_rate, level_factor, solve_rates,
     try_build, try_toggle, try_upgrade, Cost, ProductionError, StepReport,
 };
+pub use region::RegionConfig;
 pub use save::{
     SaveError, SaveOutcome, SaveReason, SaveSink, SaveStatus, STATE_SCHEMA_VERSION,
 };

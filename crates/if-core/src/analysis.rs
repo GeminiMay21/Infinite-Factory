@@ -93,9 +93,17 @@ pub fn analyze_with(state: &GameState, defs: &GameDefs, solution: &Solution) -> 
         }
     }
 
-    // 2. 仓储满载。
-    for resource in defs.resources() {
-        let capacity = defs.capacity(&resource.id);
+    // 2. 物流容量。
+    if solution.logistics_limited {
+        alerts.push(Alert::warn(
+            "logistics",
+            "logistics",
+            "物流容量不足：产出已被整体降载，考虑扩张区域",
+        ));
+    }
+
+    // 3. 仓储满载。
+    for resource in defs.resources() {        let capacity = defs.capacity(&resource.id);
         if capacity.is_zero() {
             continue;
         }

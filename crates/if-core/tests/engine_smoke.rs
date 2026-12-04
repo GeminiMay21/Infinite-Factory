@@ -317,6 +317,32 @@ fn prestige_and_permanent_commands_work() {
 }
 
 #[test]
+fn region_unlock_command_works() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let mut state = GameState::starter(config.defs(), 1_000, 1);
+    state.money = Dec::from_u64(1_000_000);
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    let ack = handle.unlock_region("complex");
+    assert!(ack.ok, "{ack:?}");
+    sleep(Duration::from_millis(80));
+    let snapshot = handle.snapshot();
+    let unlocked: Vec<&str> = snapshot
+        .regions
+        .regions
+        .iter()
+        .filter(|region| region.unlocked)
+        .map(|region| region.id.as_str())
+        .collect();
+    assert!(unlocked.contains(&"complex"), "{unlocked:?}");
+
+    let locked = handle.unlock_region("planet");
+    assert!(!locked.ok);
+
+    handle.shutdown();
+}
+
+#[test]
 fn manual_save_is_accepted_and_visible_in_snapshot() {
     let sink = Arc::new(RecordingSink::new());
     let session = session(fresh_state()).with_save(sink.clone());

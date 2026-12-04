@@ -122,6 +122,7 @@ pub fn run() {
             commands::permanent_buy,
             commands::ai_toggle,
             commands::ai_objective,
+            commands::region_unlock,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,

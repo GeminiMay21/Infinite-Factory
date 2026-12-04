@@ -18,6 +18,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::{
     civilization::{CivConfig, CivFile},
     defs::{BuildingFile, GameDefs, RecipeFile, ResourceFile},
+    region::{RegionConfig, RegionFile},
     technology::{TechFile, TechTree},
 };
 
@@ -31,8 +32,10 @@ const BUILDINGS_JSON: &str = include_str!("../../../assets/config/buildings.json
 const RECIPES_JSON: &str = include_str!("../../../assets/config/recipes.json");
 const TECHNOLOGIES_JSON: &str = include_str!("../../../assets/config/technologies.json");
 const CIVILIZATION_JSON: &str = include_str!("../../../assets/config/civilization.json");
+const REGIONS_JSON: &str = include_str!("../../../assets/config/regions.json");
 const EMPTY_TECH_JSON: &str = r#"{"version":1,"branches":[],"nodes":[]}"#;
 const EMPTY_CIV_JSON: &str = r#"{"version":1,"levels":[{"level":1,"name":"起点","threshold":"0"}],"layers":[]}"#;
+const EMPTY_REGIONS_JSON: &str = r#"{"version":1,"regions":[]}"#;
 
 /// 一条配置错误：文件 + 字段路径 + 可读原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,6 +288,7 @@ pub struct Config {
     defs: GameDefs,
     techs: TechTree,
     civilization: CivConfig,
+    regions: RegionConfig,
 }
 
 impl Config {
@@ -297,10 +301,11 @@ impl Config {
             RECIPES_JSON,
             TECHNOLOGIES_JSON,
             CIVILIZATION_JSON,
+            REGIONS_JSON,
         )
     }
 
-    /// 四份玩法配置（科技与文明为空），保留给只关心时间/生产的用例。
+    /// 四份玩法配置（科技/文明/区域为空），保留给只关心时间/生产的用例。
     pub fn from_parts(
         eras_json: &str,
         resources_json: &str,
@@ -314,10 +319,11 @@ impl Config {
             recipes_json,
             EMPTY_TECH_JSON,
             EMPTY_CIV_JSON,
+            EMPTY_REGIONS_JSON,
         )
     }
 
-    /// 从六份 JSON 文本加载（测试与热重载共用同一条校验路径）。
+    /// 从七份 JSON 文本加载（测试与热重载共用同一条校验路径）。
     pub fn from_all_parts(
         eras_json: &str,
         resources_json: &str,
@@ -325,6 +331,7 @@ impl Config {
         recipes_json: &str,
         technologies_json: &str,
         civilization_json: &str,
+        regions_json: &str,
     ) -> Result<Self, Vec<ConfigError>> {
         let mut errors = Vec::new();
 
@@ -342,6 +349,7 @@ impl Config {
             parse_json("technologies.json", technologies_json, &mut errors);
         let civilization: Option<CivFile> =
             parse_json("civilization.json", civilization_json, &mut errors);
+        let regions: Option<RegionFile> = parse_json("regions.json", regions_json, &mut errors);
 
         let defs = match (resources, buildings, recipes) {
             (Some(resources), Some(buildings), Some(recipes)) => {
@@ -378,13 +386,27 @@ impl Config {
             None => None,
         };
 
-        match (eras, defs, techs, civilization) {
-            (Some(eras), Some(defs), Some(techs), Some(civilization)) if errors.is_empty() => {
+        let regions = match regions {
+            Some(file) => match RegionConfig::new(file) {
+                Ok(config) => Some(config),
+                Err(mut region_errors) => {
+                    errors.append(&mut region_errors);
+                    None
+                }
+            },
+            None => None,
+        };
+
+        match (eras, defs, techs, civilization, regions) {
+            (Some(eras), Some(defs), Some(techs), Some(civilization), Some(regions))
+                if errors.is_empty() =>
+            {
                 Ok(Self {
                     eras,
                     defs,
                     techs,
                     civilization,
+                    regions,
                 })
             }
             _ => Err(errors),
@@ -405,6 +427,7 @@ impl Config {
                 defs: GameDefs::empty(),
                 techs: TechTree::empty(),
                 civilization: CivConfig::empty(),
+                regions: RegionConfig::empty(),
             })
         } else {
             Err(errors)
@@ -430,6 +453,10 @@ impl Config {
 
     pub fn civilization(&self) -> &CivConfig {
         &self.civilization
+    }
+
+    pub fn regions(&self) -> &RegionConfig {
+        &self.regions
     }
 }
 

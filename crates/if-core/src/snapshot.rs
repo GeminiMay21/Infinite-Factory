@@ -12,15 +12,40 @@ use crate::{
     analysis::{self, Alert, ChainGraph},
     calendar::Calendar,
     civilization::{self, CivConfig},
+    config::Config,
     defs::GameDefs,
     market,
     num::Dec,
     offline::OfflineReport,
     production,
+    region::RegionConfig,
     save::{SaveStatus, STATE_SCHEMA_VERSION},
     state::GameState,
     technology::{self, EffectKind, TechTree},
 };
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub era_requirement: u32,
+    pub cost: String,
+    pub production_bonus: String,
+    pub logistics: String,
+    pub unlocked: bool,
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionsView {
+    pub current_era: u32,
+    pub capacity: String,
+    pub load: String,
+    pub regions: Vec<RegionView>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,6 +282,8 @@ pub struct Snapshot {
     pub civilization: CivilizationView,
     /// 工业 AI 状态与最近决策。
     pub ai: AiView,
+    /// 区域与物流。
+    pub regions: RegionsView,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -345,6 +372,12 @@ impl Snapshot {
                 objective: crate::state::Objective::Growth,
                 decisions: Vec::new(),
             },
+            regions: RegionsView {
+                current_era: 0,
+                capacity: "0".to_string(),
+                load: "0".to_string(),
+                regions: Vec::new(),
+            },
             uptime_sec: 0.0,
             tick_interval_ms: 0,
             engine_thread: String::from("if-engine"),
@@ -358,11 +391,13 @@ impl Snapshot {
     pub fn build(
         state: &GameState,
         calendar: &Calendar,
-        defs: &GameDefs,
-        techs: &TechTree,
-        civ: &CivConfig,
+        config: &Config,
         meta: SnapshotMeta<'_>,
     ) -> Self {
+        let defs: &GameDefs = config.defs();
+        let techs: &TechTree = config.techs();
+        let civ: &CivConfig = config.civilization();
+        let region_config: &RegionConfig = config.regions();
         let date = calendar.date_at(state.game_seconds);
         let era = calendar.era_at(state.game_seconds);
         let solution = production::solve(state, defs);
@@ -550,6 +585,48 @@ impl Snapshot {
                 .collect(),
         };
 
+        let current_era = calendar.era_index_at(state.game_seconds);
+        let load: f64 = defs
+            .recipes()
+            .iter()
+            .enumerate()
+            .map(|(index, recipe)| {
+                let outputs: f64 = recipe.outputs.iter().map(|o| o.amount.to_f64()).sum();
+                solution.rates.get(index).copied().unwrap_or(0.0) * outputs
+            })
+            .sum();
+        let regions = RegionsView {
+            current_era,
+            capacity: Dec::from_f64(state.regions.capacity).format(),
+            load: Dec::from_f64(load).format(),
+            regions: region_config
+                .regions()
+                .iter()
+                .enumerate()
+                .map(|(index, region)| {
+                    let unlocked = state.regions.unlocked.contains(&region.id);
+                    let previous_unlocked = index == 0
+                        || state
+                            .regions
+                            .unlocked
+                            .contains(&region_config.regions()[index - 1].id);
+                    RegionView {
+                        id: region.id.clone(),
+                        name: region.name.clone(),
+                        description: region.description.clone(),
+                        era_requirement: region.era_requirement,
+                        cost: region.cost.format(),
+                        production_bonus: percent(region.production_bonus),
+                        logistics: Dec::from_f64(region.logistics).format(),
+                        unlocked,
+                        available: !unlocked
+                            && previous_unlocked
+                            && current_era >= region.era_requirement,
+                    }
+                })
+                .collect(),
+        };
+
         Self {
             rev: meta.rev,
             real_time_ms: meta.real_time_ms,
@@ -576,6 +653,7 @@ impl Snapshot {
             automation,
             civilization,
             ai,
+            regions,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),
@@ -741,9 +819,7 @@ mod tests {
         let snapshot = Snapshot::build(
             &state,
             &calendar,
-            config.defs(),
-            config.techs(),
-            config.civilization(),
+            &config,
             SnapshotMeta {
                 rev: 7,
                 uptime_sec: 1.5,

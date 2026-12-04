@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "regions": [
+    {
+      "id": "factory",
+      "name": "单厂",
+      "eraRequirement": 0,
+      "cost": "0",
+      "productionBonus": 0.0,
+      "logistics": 50,
+      "description": "一座简陋的小工厂，一切从这里开始。"
+    },
+    {
+      "id": "complex",
+      "name": "工业园区",
+      "eraRequirement": 0,
+      "cost": "1500",
+      "productionBonus": 0.1,
+      "logistics": 120,
+      "description": "把上下游放到同一个园区，物流开始成形。"
+    },
+    {
+      "id": "city",
+      "name": "工业城市",
+      "eraRequirement": 1,
+      "cost": "8000",
+      "productionBonus": 0.15,
+      "logistics": 300,
+      "description": "电气时代到来，城市本身就是一台机器。"
+    },
+    {
+      "id": "global",
+      "name": "全球网络",
+      "eraRequirement": 2,
+      "cost": "40000",
+      "productionBonus": 0.2,
+      "logistics": 800,
+      "description": "精密自动化让供应链跨越大陆。"
+    },
+    {
+      "id": "planet",
+      "name": "行星工业",
+      "eraRequirement": 3,
+      "cost": "200000",
+      "productionBonus": 0.3,
+      "logistics": 2000,
+      "description": "轨道工厂与聚变电站覆盖整个行星。"
+    },
+    {
+      "id": "interstellar",
+      "name": "星际帝国",
+      "eraRequirement": 4,
+      "cost": "1000000",
+      "productionBonus": 0.4,
+      "logistics": 5000,
+      "description": "工业文明不再局限于一颗星球。"
+    }
+  ]
+}

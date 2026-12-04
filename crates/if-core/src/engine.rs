@@ -28,6 +28,7 @@ use crate::{
     market,
     offline::OfflineReport,
     production,
+    region,
     save::{SaveOutcome, SaveReason, SaveSink, SaveStatus},
     snapshot::{Snapshot, SnapshotMeta},
     state::GameState,
@@ -303,6 +304,14 @@ impl EngineHandle {
         self.request(|reply| EngineCommand::AiObjective { objective, reply })
     }
 
+    /// 解锁区域。
+    pub fn unlock_region(&self, id: &str) -> Ack {
+        self.request(|reply| EngineCommand::RegionUnlock {
+            id: id.to_string(),
+            reply,
+        })
+    }
+
     /// 投递命令并等待回执。超时/通道关闭都返回拒绝，绝不 panic。
     fn request<F>(&self, build: F) -> Ack
     where
@@ -400,10 +409,12 @@ impl Engine {
 
         let calendar = Calendar::from_config(session.config.eras());
         let game_config = Arc::clone(&session.config);
-        // 读档后重算科技与文明乘区，避免存档里的缓存被手改。
+        // 读档后重算科技、文明与区域乘区，避免存档里的缓存被手改。
         let mut state = session.state;
+        region::ensure_starting(&mut state, game_config.regions());
         technology::refresh_modifiers(&mut state, game_config.techs());
         civilization::apply_bonuses(&mut state, game_config.civilization());
+        region::apply_bonuses(&mut state, game_config.regions());
         let engine = Engine {
             state,
             calendar,
@@ -735,6 +746,27 @@ impl Engine {
                 Self::reply(reply, Ack::ok(self.rev));
                 ControlFlow::Continue
             }
+            EngineCommand::RegionUnlock { id, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let current_era = self.calendar.era_index_at(self.state.game_seconds);
+                let result = region::unlock(
+                    &mut self.state,
+                    config.regions(),
+                    current_era,
+                    &id,
+                );
+                let ack = match result {
+                    Ok(()) => {
+                        eprintln!("[if-core] 区域解锁：{id}");
+                        self.refresh_modifiers();
+                        self.publish();
+                        Ack::ok(self.rev)
+                    }
+                    Err(error) => Ack::rejected_with(self.rev, error.code),
+                };
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
             EngineCommand::Quit => ControlFlow::Break,
             EngineCommand::BuildBuilding {
                 def_id,
@@ -805,6 +837,7 @@ impl Engine {
     fn refresh_modifiers(&mut self) {
         technology::refresh_modifiers(&mut self.state, self.game_config.techs());
         civilization::apply_bonuses(&mut self.state, self.game_config.civilization());
+        region::apply_bonuses(&mut self.state, self.game_config.regions());
     }
 
     /// 自动存档：按前台/后台间隔节流，投递后立即返回（绝不阻塞引擎）。
@@ -869,9 +902,7 @@ impl Engine {
         let snapshot = Snapshot::build(
             &self.state,
             &self.calendar,
-            self.game_config.defs(),
-            self.game_config.techs(),
-            self.game_config.civilization(),
+            &self.game_config,
             SnapshotMeta {
                 rev: self.rev,
                 uptime_sec: self.started.elapsed().as_secs_f64(),

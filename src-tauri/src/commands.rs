@@ -208,6 +208,12 @@ pub async fn ai_objective(
     Ok(state.0.set_ai_objective(objective))
 }
 
+/// 解锁区域。
+#[tauri::command]
+pub async fn region_unlock(state: State<'_, SharedEngine>, id: String) -> Result<Ack, String> {
+    Ok(state.0.unlock_region(&id))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

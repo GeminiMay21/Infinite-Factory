@@ -240,6 +240,24 @@ impl Default for AiState {
     }
 }
 
+/// 已解锁区域与物流容量缓存。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RegionState {
+    pub unlocked: BTreeSet<String>,
+    /// 物流容量（单位/游戏秒），由已解锁区域求和。
+    pub capacity: f64,
+}
+
+impl Default for RegionState {
+    fn default() -> Self {
+        Self {
+            unlocked: BTreeSet::new(),
+            capacity: 0.0,
+        }
+    }
+}
+
 /// 一局游戏的完整状态根。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -297,6 +315,9 @@ pub struct GameState {
 
     /// 工业 AI。
     pub ai: AiState,
+
+    /// 区域与物流。
+    pub regions: RegionState,
 }
 
 impl Default for GameState {
@@ -320,6 +341,7 @@ impl Default for GameState {
             modifiers: Modifiers::default(),
             civilization: CivilizationState::default(),
             ai: AiState::default(),
+            regions: RegionState::default(),
         }
     }
 }
@@ -346,6 +368,7 @@ impl GameState {
             modifiers: Modifiers::default(),
             civilization: CivilizationState::default(),
             ai: AiState::default(),
+            regions: RegionState::default(),
         }
     }
 
@@ -532,6 +555,10 @@ impl GameState {
             self.ai.log.drain(0..overflow);
             changed = true;
         }
+        if !self.regions.capacity.is_finite() || self.regions.capacity < 0.0 {
+            self.regions.capacity = 0.0;
+            changed = true;
+        }
         changed
     }
 
@@ -621,6 +648,9 @@ impl GameState {
         }
         if !self.ai.next_decision_sec.is_finite() || self.ai.next_decision_sec < 0.0 {
             return Err("AI 决策时间非法");
+        }
+        if !self.regions.capacity.is_finite() || self.regions.capacity < 0.0 {
+            return Err("物流容量非法");
         }
         Ok(())
     }

@@ -200,6 +200,41 @@ export interface PrestigePreview {
   heritagePicks: number;
 }
 
+export type AiObjective = "growth" | "cash" | "research";
+
+export interface AiDecisionView {
+  atSec: number;
+  objective: AiObjective;
+  action: string;
+  reason: string;
+  inputsHash: number;
+}
+
+export interface AiView {
+  enabled: boolean;
+  objective: AiObjective;
+  decisions: AiDecisionView[];
+}
+
+export interface RegionView {
+  id: string;
+  name: string;
+  description: string;
+  eraRequirement: number;
+  cost: string;
+  productionBonus: string;
+  logistics: string;
+  unlocked: boolean;
+  available: boolean;
+}
+
+export interface RegionsView {
+  currentEra: number;
+  capacity: string;
+  load: string;
+  regions: RegionView[];
+}
+
 /** 自动化规则输入（与 Rust `AutomationRule` 对应）。 */
 export interface AutomationRuleInput {
   id: string;
@@ -235,6 +270,8 @@ export interface Snapshot {
   market: MarketRowView[];
   automation: AutomationView;
   civilization: CivilizationView;
+  ai: AiView;
+  regions: RegionsView;
   uptimeSec: number;
   tickIntervalMs: number;
   engineThread: string;
@@ -341,6 +378,16 @@ export const prestigeExecute = (layer: string, heritage: string[]) =>
 
 /** 购买一级永久科技。 */
 export const permanentBuy = (id: string) => invoke<Ack>("permanent_buy", { id });
+
+/** AI 开关。 */
+export const aiToggle = (enabled: boolean) => invoke<Ack>("ai_toggle", { enabled });
+
+/** AI 目标。 */
+export const aiObjective = (objective: AiObjective) =>
+  invoke<Ack>("ai_objective", { objective });
+
+/** 解锁区域。 */
+export const regionUnlock = (id: string) => invoke<Ack>("region_unlock", { id });
 
 export const hideWindow = () => invoke<void>("window_hide");
 

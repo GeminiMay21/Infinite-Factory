@@ -140,6 +140,11 @@ pub enum EngineCommand {
         objective: crate::state::Objective,
         reply: Option<Sender<Ack>>,
     },
+    /// 解锁区域。
+    RegionUnlock {
+        id: String,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

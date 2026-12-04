@@ -281,6 +281,8 @@ pub struct Solution {
     pub capacities: Vec<f64>,
     /// 每条配方被什么卡住；未受限为 `None`。
     pub limited_by: Vec<Option<Limit>>,
+    /// 是否因为物流容量不足被整体降载。
+    pub logistics_limited: bool,
 }
 
 /// 库存折算成速率的视界：1 秒。
@@ -358,10 +360,29 @@ pub fn solve(state: &GameState, defs: &GameDefs) -> Solution {
 
     let limited_by = attribute_limits(state, defs, &rates, &capacities);
 
+    // 物流容量是全局硬上限：所有产线的总产出速率超过它时，整体按比例降载。
+    let total_output: f64 = recipes
+        .iter()
+        .enumerate()
+        .map(|(index, recipe)| {
+            let outputs: f64 = recipe.outputs.iter().map(|o| o.amount.to_f64()).sum();
+            rates[index] * outputs
+        })
+        .sum();
+    let capacity = state.regions.capacity;
+    let logistics_limited = capacity > 0.0 && total_output > capacity + EPSILON;
+    if logistics_limited {
+        let scale = capacity / total_output;
+        for rate in &mut rates {
+            *rate *= scale;
+        }
+    }
+
     Solution {
         rates,
         capacities,
         limited_by,
+        logistics_limited,
     }
 }
 
@@ -843,6 +864,27 @@ mod tests {
         let full = build_cost(def, 0, 1.0);
         let discounted = build_cost(def, 0, 0.8);
         assert!((discounted.money.to_f64() / full.money.to_f64() - 0.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn logistics_capacity_caps_total_output() {
+        let (state, config) = starter_state();
+        let defs = config.defs();
+        let mut capped = state.clone();
+        capped.regions.capacity = 0.1;
+
+        let solution = solve(&capped, defs);
+        assert!(solution.logistics_limited, "应报告物流瓶颈");
+        let total: f64 = defs
+            .recipes()
+            .iter()
+            .enumerate()
+            .map(|(index, recipe)| {
+                let outputs: f64 = recipe.outputs.iter().map(|o| o.amount.to_f64()).sum();
+                solution.rates[index] * outputs
+            })
+            .sum();
+        assert!(total <= 0.1 + 1e-9, "总产出应被压到容量以内：{total}");
     }
 
     #[test]

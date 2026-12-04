@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
+import Ai from "./views/Ai.vue";
 import Automation from "./views/Automation.vue";
 import Civilization from "./views/Civilization.vue";
 import Dashboard from "./views/Dashboard.vue";
+import Expansion from "./views/Expansion.vue";
 import Market from "./views/Market.vue";
 import Production from "./views/Production.vue";
 import Research from "./views/Research.vue";
@@ -12,7 +14,15 @@ import { useEngineStore } from "./stores/engine";
 const engine = useEngineStore();
 
 /** 单页内视图切换：离线环境装不上 vue-router，先用最简单的多页切换。 */
-type ViewKey = "dashboard" | "production" | "research" | "market" | "automation" | "civilization";
+type ViewKey =
+  | "dashboard"
+  | "production"
+  | "research"
+  | "market"
+  | "automation"
+  | "civilization"
+  | "expansion"
+  | "ai";
 const view = ref<ViewKey>("dashboard");
 
 const now = ref(Date.now());
@@ -148,8 +158,26 @@ const statusClass = computed(() => ({
           <span>文明</span>
           <small>Civilization</small>
         </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'expansion' }"
+          type="button"
+          @click="view = 'expansion'"
+        >
+          <span>区域</span>
+          <small>Expansion</small>
+        </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'ai' }"
+          type="button"
+          @click="view = 'ai'"
+        >
+          <span>工业 AI</span>
+          <small>AI</small>
+        </button>
         <p class="rail-note">
-          区域 / 档案等页面，按计划 P6–P7 接入真实数据后逐个开放。
+          档案页按计划 P7 接入事件流与年度报告。
         </p>
       </nav>
 
@@ -199,7 +227,9 @@ const statusClass = computed(() => ({
         <Research v-else-if="view === 'research'" />
         <Market v-else-if="view === 'market'" />
         <Automation v-else-if="view === 'automation'" />
-        <Civilization v-else />
+        <Civilization v-else-if="view === 'civilization'" />
+        <Expansion v-else-if="view === 'expansion'" />
+        <Ai v-else />
       </main>
     </div>
   </div>
