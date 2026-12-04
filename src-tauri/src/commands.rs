@@ -168,6 +168,31 @@ pub async fn automation_toggle(
     Ok(state.0.set_automation_enabled(enabled))
 }
 
+/// 转生预览。
+#[tauri::command]
+pub async fn prestige_preview(
+    state: State<'_, SharedEngine>,
+    layer: String,
+) -> Result<if_core::PrestigePreview, String> {
+    state.0.prestige_preview(&layer)
+}
+
+/// 执行转生（不可逆，前端必须二次确认）。
+#[tauri::command]
+pub async fn prestige_execute(
+    state: State<'_, SharedEngine>,
+    layer: String,
+    heritage: Vec<String>,
+) -> Result<Ack, String> {
+    Ok(state.0.prestige_execute(&layer, heritage))
+}
+
+/// 购买一级永久科技。
+#[tauri::command]
+pub async fn permanent_buy(state: State<'_, SharedEngine>, id: String) -> Result<Ack, String> {
+    Ok(state.0.buy_permanent(&id))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

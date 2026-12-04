@@ -26,6 +26,7 @@
 #![warn(missing_debug_implementations)]
 
 pub mod calendar;
+pub mod civilization;
 pub mod analysis;
 pub mod automation;
 pub mod command;
@@ -47,6 +48,7 @@ pub use config::{Config, ConfigError};
 pub use defs::{Amount, BuildingDef, CostItem, GameDefs, RecipeDef, ResourceDef};
 pub use engine::{Engine, EngineConfig, EngineHandle, EngineSession, MAX_DT_SECONDS};
 pub use automation::AutomationError;
+pub use civilization::{CivConfig, PrestigePreview, PrestigeReceipt};
 pub use state::AutomationRule;
 pub use num::Dec;
 pub use offline::{

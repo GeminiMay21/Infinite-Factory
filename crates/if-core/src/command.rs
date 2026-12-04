@@ -114,6 +114,22 @@ pub enum EngineCommand {
         enabled: bool,
         reply: Option<Sender<Ack>>,
     },
+    /// 转生预览。回执直接带预览数据。
+    PrestigePreview {
+        layer: String,
+        reply: Sender<Result<crate::civilization::PrestigePreview, String>>,
+    },
+    /// 执行转生。
+    PrestigeExecute {
+        layer: String,
+        heritage: Vec<String>,
+        reply: Option<Sender<Ack>>,
+    },
+    /// 购买一级永久科技。
+    PermanentBuy {
+        id: String,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

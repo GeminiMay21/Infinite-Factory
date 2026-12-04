@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import Automation from "./views/Automation.vue";
+import Civilization from "./views/Civilization.vue";
 import Dashboard from "./views/Dashboard.vue";
 import Market from "./views/Market.vue";
 import Production from "./views/Production.vue";
@@ -11,7 +12,7 @@ import { useEngineStore } from "./stores/engine";
 const engine = useEngineStore();
 
 /** 单页内视图切换：离线环境装不上 vue-router，先用最简单的多页切换。 */
-type ViewKey = "dashboard" | "production" | "research" | "market" | "automation";
+type ViewKey = "dashboard" | "production" | "research" | "market" | "automation" | "civilization";
 const view = ref<ViewKey>("dashboard");
 
 const now = ref(Date.now());
@@ -138,8 +139,17 @@ const statusClass = computed(() => ({
           <span>自动化</span>
           <small>Automation</small>
         </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'civilization' }"
+          type="button"
+          @click="view = 'civilization'"
+        >
+          <span>文明</span>
+          <small>Civilization</small>
+        </button>
         <p class="rail-note">
-          文明 / 区域 / 档案等页面，按计划 P5–P7 接入真实数据后逐个开放。
+          区域 / 档案等页面，按计划 P6–P7 接入真实数据后逐个开放。
         </p>
       </nav>
 
@@ -188,7 +198,8 @@ const statusClass = computed(() => ({
         <Production v-else-if="view === 'production'" />
         <Research v-else-if="view === 'research'" />
         <Market v-else-if="view === 'market'" />
-        <Automation v-else />
+        <Automation v-else-if="view === 'automation'" />
+        <Civilization v-else />
       </main>
     </div>
   </div>

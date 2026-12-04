@@ -10,7 +10,7 @@
 
 use serde::Serialize;
 
-use crate::{defs::GameDefs, num::Dec, state::GameState};
+use crate::{civilization, defs::GameDefs, num::Dec, state::GameState};
 
 /// 市场操作错误（错误码与生产命令共用一套语义）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +113,8 @@ pub fn sell(
     let total = price * amount;
     state.set_amount(res, (available - amount).max(Dec::ZERO));
     state.money = state.money + total;
+    // 销售额进入文明累计，驱动文明等级与转生公式。
+    civilization::record_revenue(state, total);
 
     let sold = state
         .market

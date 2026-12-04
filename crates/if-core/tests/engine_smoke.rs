@@ -298,6 +298,25 @@ fn research_and_automation_commands_work() {
 }
 
 #[test]
+fn prestige_and_permanent_commands_work() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let mut state = GameState::starter(config.defs(), 1_000, 1);
+    state.civilization.lifetime_revenue = Dec::from_u64(200_000);
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    let preview = handle.prestige_preview("reorg").expect("preview");
+    assert!(preview.reward > Dec::ZERO, "{preview:?}");
+
+    let ack = handle.prestige_execute("reorg", vec![]);
+    assert!(ack.ok, "{ack:?}");
+
+    let bought = handle.buy_permanent("tooling");
+    assert!(bought.ok, "{bought:?}");
+
+    handle.shutdown();
+}
+
+#[test]
 fn manual_save_is_accepted_and_visible_in_snapshot() {
     let sink = Arc::new(RecordingSink::new());
     let session = session(fresh_state()).with_save(sink.clone());

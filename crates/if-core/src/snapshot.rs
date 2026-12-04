@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::{
     analysis::{self, Alert, ChainGraph},
     calendar::Calendar,
+    civilization::{self, CivConfig},
     defs::GameDefs,
     market,
     num::Dec,
@@ -91,6 +92,66 @@ pub struct AutomationView {
     pub enabled: bool,
     pub rules: Vec<RuleView>,
     pub actions: Vec<ActionView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrestigeLayerView {
+    pub id: String,
+    pub name: String,
+    pub currency: String,
+    pub reward: String,
+    pub resets: Vec<String>,
+    pub keeps: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermanentView {
+    pub id: String,
+    pub name: String,
+    pub level: u32,
+    pub max_level: u32,
+    pub currency: String,
+    pub cost: String,
+    pub effect: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeritageView {
+    pub id: String,
+    pub name: String,
+    pub selected: bool,
+    pub effect: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryView {
+    pub layer: String,
+    pub year: u32,
+    pub reward: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CivilizationView {
+    pub level: u32,
+    pub level_name: String,
+    pub production_bonus: String,
+    pub lifetime_revenue: String,
+    pub next_threshold: String,
+    pub peak_era: u32,
+    pub shards: String,
+    pub civ_points: String,
+    pub cosmic_points: String,
+    pub prestige_count: u32,
+    pub heritage_picks: u32,
+    pub layers: Vec<PrestigeLayerView>,
+    pub permanent: Vec<PermanentView>,
+    pub heritage: Vec<HeritageView>,
+    pub history: Vec<HistoryView>,
 }
 
 /// 引擎启动、尚未发布第一帧时用的占位快照（rev = 0）。
@@ -174,6 +235,8 @@ pub struct Snapshot {
     pub market: Vec<MarketRowView>,
     /// 自动化规则与最近动作。
     pub automation: AutomationView,
+    /// 文明等级、转生与永久成长。
+    pub civilization: CivilizationView,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -240,6 +303,23 @@ impl Snapshot {
                 rules: Vec::new(),
                 actions: Vec::new(),
             },
+            civilization: CivilizationView {
+                level: 1,
+                level_name: String::new(),
+                production_bonus: "0".to_string(),
+                lifetime_revenue: "0".to_string(),
+                next_threshold: "—".to_string(),
+                peak_era: 0,
+                shards: "0".to_string(),
+                civ_points: "0".to_string(),
+                cosmic_points: "0".to_string(),
+                prestige_count: 0,
+                heritage_picks: 0,
+                layers: Vec::new(),
+                permanent: Vec::new(),
+                heritage: Vec::new(),
+                history: Vec::new(),
+            },
             uptime_sec: 0.0,
             tick_interval_ms: 0,
             engine_thread: String::from("if-engine"),
@@ -255,6 +335,7 @@ impl Snapshot {
         calendar: &Calendar,
         defs: &GameDefs,
         techs: &TechTree,
+        civ: &CivConfig,
         meta: SnapshotMeta<'_>,
     ) -> Self {
         let date = calendar.date_at(state.game_seconds);
@@ -423,6 +504,8 @@ impl Snapshot {
             })
             .collect();
 
+        let civilization = build_civilization_view(state, civ);
+
         Self {
             rev: meta.rev,
             real_time_ms: meta.real_time_ms,
@@ -447,6 +530,7 @@ impl Snapshot {
             research,
             market: market_rows,
             automation,
+            civilization,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),
@@ -477,6 +561,124 @@ fn format_cost(defs: &GameDefs, cost: &production::Cost) -> String {
     }
 }
 
+fn percent(value: f64) -> String {
+    format!("{:+.0}%", value * 100.0)
+}
+
+fn build_civilization_view(state: &GameState, civ: &CivConfig) -> CivilizationView {
+    let level = civ.level_for(state.civilization.lifetime_revenue);
+    let next_threshold = civ
+        .levels()
+        .iter()
+        .find(|candidate| candidate.level > level.level)
+        .map(|candidate| format!("{} 销售额", candidate.threshold.format()))
+        .unwrap_or_else(|| "已满级".to_string());
+
+    let layers = civ
+        .layers()
+        .iter()
+        .map(|layer| PrestigeLayerView {
+            id: layer.id.clone(),
+            name: layer.name.clone(),
+            currency: layer.currency.clone(),
+            reward: civilization::preview(state, civ, &layer.id)
+                .map(|preview| preview.reward.format())
+                .unwrap_or_else(|_| "0".to_string()),
+            resets: layer.resets.clone(),
+            keeps: layer.keeps.clone(),
+        })
+        .collect();
+
+    let permanent = civ
+        .permanent()
+        .iter()
+        .map(|upgrade| {
+            let owned = state
+                .civilization
+                .permanent
+                .get(&upgrade.id)
+                .copied()
+                .unwrap_or(0);
+            let mut effects = Vec::new();
+            if upgrade.production_bonus != 0.0 {
+                effects.push(format!("产能 {}/级", percent(upgrade.production_bonus)));
+            }
+            if upgrade.cost_bonus != 0.0 {
+                effects.push(format!("成本 {}/级", percent(upgrade.cost_bonus)));
+            }
+            if upgrade.market_bonus != 0.0 {
+                effects.push(format!("售价 {}/级", percent(upgrade.market_bonus)));
+            }
+            PermanentView {
+                id: upgrade.id.clone(),
+                name: upgrade.name.clone(),
+                level: owned,
+                max_level: upgrade.max_level,
+                currency: upgrade.currency.clone(),
+                cost: civilization::permanent_next_cost(civ, state, &upgrade.id).format(),
+                effect: effects.join(" · "),
+            }
+        })
+        .collect();
+
+    let heritage = civ
+        .heritage()
+        .iter()
+        .map(|item| {
+            let mut effects = Vec::new();
+            if item.production_bonus != 0.0 {
+                effects.push(format!("产能 {}", percent(item.production_bonus)));
+            }
+            if item.energy_bonus != 0.0 {
+                effects.push(format!("发电 {}", percent(item.energy_bonus)));
+            }
+            if item.market_bonus != 0.0 {
+                effects.push(format!("售价 {}", percent(item.market_bonus)));
+            }
+            if item.cost_bonus != 0.0 {
+                effects.push(format!("成本 {}", percent(item.cost_bonus)));
+            }
+            HeritageView {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                selected: state.civilization.heritage.contains(&item.id),
+                effect: effects.join(" · "),
+            }
+        })
+        .collect();
+
+    let history = state
+        .civilization
+        .history
+        .iter()
+        .rev()
+        .take(5)
+        .map(|record| HistoryView {
+            layer: record.layer.clone(),
+            year: record.year,
+            reward: record.reward.format(),
+        })
+        .collect();
+
+    CivilizationView {
+        level: level.level,
+        level_name: level.name.clone(),
+        production_bonus: percent(level.production_bonus),
+        lifetime_revenue: state.civilization.lifetime_revenue.format(),
+        next_threshold,
+        peak_era: state.civilization.peak_era,
+        shards: state.civilization.shards.format(),
+        civ_points: state.civilization.civ_points.format(),
+        cosmic_points: state.civilization.cosmic_points.format(),
+        prestige_count: state.civilization.prestige_count,
+        heritage_picks: civ.heritage_picks(),
+        layers,
+        permanent,
+        heritage,
+        history,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,6 +698,7 @@ mod tests {
             &calendar,
             config.defs(),
             config.techs(),
+            config.civilization(),
             SnapshotMeta {
                 rev: 7,
                 uptime_sec: 1.5,

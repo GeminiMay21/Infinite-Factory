@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "levels": [
+    { "level": 1, "name": "手工作坊", "threshold": "0", "productionBonus": 0.0 },
+    { "level": 2, "name": "蒸汽工厂", "threshold": "2000", "productionBonus": 0.05 },
+    { "level": 3, "name": "电气企业", "threshold": "20000", "productionBonus": 0.1 },
+    { "level": 4, "name": "自动化集团", "threshold": "200000", "productionBonus": 0.15 },
+    { "level": 5, "name": "星际工业", "threshold": "2000000", "productionBonus": 0.2 }
+  ],
+  "layers": [
+    {
+      "id": "reorg",
+      "name": "工业重组",
+      "currency": "shards",
+      "divisor": "1000",
+      "eraWeight": 0.5,
+      "resets": ["资源", "设备", "资金", "普通科技"],
+      "keeps": ["转生货币", "永久科技", "遗产", "档案"]
+    },
+    {
+      "id": "leap",
+      "name": "文明跃迁",
+      "currency": "civPoints",
+      "divisor": "5000",
+      "eraWeight": 1.0,
+      "resets": ["工业重组全部", "时代进度"],
+      "keeps": ["转生货币", "永久科技", "遗产", "档案"]
+    },
+    {
+      "id": "cosmos",
+      "name": "宇宙重构",
+      "currency": "cosmicPoints",
+      "divisor": "25000",
+      "eraWeight": 2.0,
+      "resets": ["文明跃迁全部", "文明等级"],
+      "keeps": ["转生货币", "永久科技", "遗产", "档案"]
+    }
+  ],
+  "permanent": [
+    {
+      "id": "tooling",
+      "name": "永久工装",
+      "currency": "shards",
+      "baseCost": "10",
+      "ratio": 1.5,
+      "maxLevel": 10,
+      "productionBonus": 0.03
+    },
+    {
+      "id": "logistics",
+      "name": "永久物流",
+      "currency": "shards",
+      "baseCost": "20",
+      "ratio": 1.6,
+      "maxLevel": 10,
+      "costBonus": 0.02
+    },
+    {
+      "id": "market_net",
+      "name": "永久渠道",
+      "currency": "civPoints",
+      "baseCost": "5",
+      "ratio": 1.6,
+      "maxLevel": 10,
+      "marketBonus": 0.02
+    }
+  ],
+  "heritage": [
+    { "id": "steam_core", "name": "蒸汽核心", "productionBonus": 0.05 },
+    { "id": "grid_master", "name": "电网大师", "energyBonus": 0.08 },
+    { "id": "trade_route", "name": "贸易航线", "marketBonus": 0.06 },
+    { "id": "lean_legacy", "name": "精益遗产", "costBonus": 0.04 },
+    { "id": "star_forge", "name": "星炉", "productionBonus": 0.1 }
+  ],
+  "heritagePicks": 2
+}

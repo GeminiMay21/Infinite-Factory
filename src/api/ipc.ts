@@ -139,6 +139,67 @@ export interface AutomationView {
   actions: ActionView[];
 }
 
+export interface PrestigeLayerView {
+  id: string;
+  name: string;
+  currency: string;
+  reward: string;
+  resets: string[];
+  keeps: string[];
+}
+
+export interface PermanentView {
+  id: string;
+  name: string;
+  level: number;
+  maxLevel: number;
+  currency: string;
+  cost: string;
+  effect: string;
+}
+
+export interface HeritageView {
+  id: string;
+  name: string;
+  selected: boolean;
+  effect: string;
+}
+
+export interface HistoryView {
+  layer: string;
+  year: number;
+  reward: string;
+}
+
+export interface CivilizationView {
+  level: number;
+  levelName: string;
+  productionBonus: string;
+  lifetimeRevenue: string;
+  nextThreshold: string;
+  peakEra: number;
+  shards: string;
+  civPoints: string;
+  cosmicPoints: string;
+  prestigeCount: number;
+  heritagePicks: number;
+  layers: PrestigeLayerView[];
+  permanent: PermanentView[];
+  heritage: HeritageView[];
+  history: HistoryView[];
+}
+
+export interface PrestigePreview {
+  layer: string;
+  name: string;
+  currency: string;
+  reward: string;
+  resets: string[];
+  keeps: string[];
+  peakEra: number;
+  heritagePicks: number;
+}
+
 /** 自动化规则输入（与 Rust `AutomationRule` 对应）。 */
 export interface AutomationRuleInput {
   id: string;
@@ -173,6 +234,7 @@ export interface Snapshot {
   research: ResearchView;
   market: MarketRowView[];
   automation: AutomationView;
+  civilization: CivilizationView;
   uptimeSec: number;
   tickIntervalMs: number;
   engineThread: string;
@@ -268,6 +330,17 @@ export const automationDelete = (ruleId: string) =>
 /** 自动化总开关。 */
 export const automationToggle = (enabled: boolean) =>
   invoke<Ack>("automation_toggle", { enabled });
+
+/** 转生预览。 */
+export const prestigePreview = (layer: string) =>
+  invoke<PrestigePreview>("prestige_preview", { layer });
+
+/** 执行转生（不可逆）。 */
+export const prestigeExecute = (layer: string, heritage: string[]) =>
+  invoke<Ack>("prestige_execute", { layer, heritage });
+
+/** 购买一级永久科技。 */
+export const permanentBuy = (id: string) => invoke<Ack>("permanent_buy", { id });
 
 export const hideWindow = () => invoke<void>("window_hide");
 

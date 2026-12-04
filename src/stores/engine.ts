@@ -9,6 +9,9 @@ import {
   fetchBootReport,
   fetchSnapshot,
   fetchStatus,
+  permanentBuy as invokePermanentBuy,
+  prestigeExecute as invokePrestigeExecute,
+  prestigePreview as invokePrestigePreview,
   researchCancel as invokeResearchCancel,
   researchEnqueue as invokeResearchEnqueue,
   saveNow as invokeSaveNow,
@@ -21,6 +24,7 @@ import {
   type AutomationRuleInput,
   type BootReport,
   type EngineStatus,
+  type PrestigePreview,
   type Snapshot,
 } from "../api/ipc";
 
@@ -210,6 +214,23 @@ export const useEngineStore = defineStore("engine", () => {
     await runAction(invokeAutomationToggle(enabled));
   }
 
+  async function previewPrestige(layer: string): Promise<PrestigePreview | null> {
+    try {
+      return await invokePrestigePreview(layer);
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : String(error);
+      return null;
+    }
+  }
+
+  async function executePrestige(layer: string, heritage: string[]): Promise<void> {
+    await runAction(invokePrestigeExecute(layer, heritage));
+  }
+
+  async function buyPermanent(id: string): Promise<void> {
+    await runAction(invokePermanentBuy(id));
+  }
+
   return {
     snapshot,
     status,
@@ -235,5 +256,8 @@ export const useEngineStore = defineStore("engine", () => {
     saveRule,
     deleteRule,
     setAutomation,
+    previewPrestige,
+    executePrestige,
+    buyPermanent,
   };
 });

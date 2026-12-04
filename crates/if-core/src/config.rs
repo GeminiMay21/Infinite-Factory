@@ -16,6 +16,7 @@ use std::{collections::BTreeSet, error::Error, fmt};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
+    civilization::{CivConfig, CivFile},
     defs::{BuildingFile, GameDefs, RecipeFile, ResourceFile},
     technology::{TechFile, TechTree},
 };
@@ -29,7 +30,9 @@ const RESOURCES_JSON: &str = include_str!("../../../assets/config/resources.json
 const BUILDINGS_JSON: &str = include_str!("../../../assets/config/buildings.json");
 const RECIPES_JSON: &str = include_str!("../../../assets/config/recipes.json");
 const TECHNOLOGIES_JSON: &str = include_str!("../../../assets/config/technologies.json");
+const CIVILIZATION_JSON: &str = include_str!("../../../assets/config/civilization.json");
 const EMPTY_TECH_JSON: &str = r#"{"version":1,"branches":[],"nodes":[]}"#;
+const EMPTY_CIV_JSON: &str = r#"{"version":1,"levels":[{"level":1,"name":"起点","threshold":"0"}],"layers":[]}"#;
 
 /// 一条配置错误：文件 + 字段路径 + 可读原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,6 +284,7 @@ pub struct Config {
     eras: EraConfig,
     defs: GameDefs,
     techs: TechTree,
+    civilization: CivConfig,
 }
 
 impl Config {
@@ -292,10 +296,11 @@ impl Config {
             BUILDINGS_JSON,
             RECIPES_JSON,
             TECHNOLOGIES_JSON,
+            CIVILIZATION_JSON,
         )
     }
 
-    /// 四份玩法配置（科技为空），保留给只关心时间/生产的用例。
+    /// 四份玩法配置（科技与文明为空），保留给只关心时间/生产的用例。
     pub fn from_parts(
         eras_json: &str,
         resources_json: &str,
@@ -308,16 +313,18 @@ impl Config {
             buildings_json,
             recipes_json,
             EMPTY_TECH_JSON,
+            EMPTY_CIV_JSON,
         )
     }
 
-    /// 从五份 JSON 文本加载（测试与热重载共用同一条校验路径）。
+    /// 从六份 JSON 文本加载（测试与热重载共用同一条校验路径）。
     pub fn from_all_parts(
         eras_json: &str,
         resources_json: &str,
         buildings_json: &str,
         recipes_json: &str,
         technologies_json: &str,
+        civilization_json: &str,
     ) -> Result<Self, Vec<ConfigError>> {
         let mut errors = Vec::new();
 
@@ -333,6 +340,8 @@ impl Config {
         let recipes: Option<RecipeFile> = parse_json("recipes.json", recipes_json, &mut errors);
         let technologies: Option<TechFile> =
             parse_json("technologies.json", technologies_json, &mut errors);
+        let civilization: Option<CivFile> =
+            parse_json("civilization.json", civilization_json, &mut errors);
 
         let defs = match (resources, buildings, recipes) {
             (Some(resources), Some(buildings), Some(recipes)) => {
@@ -358,9 +367,25 @@ impl Config {
             None => None,
         };
 
-        match (eras, defs, techs) {
-            (Some(eras), Some(defs), Some(techs)) if errors.is_empty() => {
-                Ok(Self { eras, defs, techs })
+        let civilization = match civilization {
+            Some(file) => match CivConfig::new(file) {
+                Ok(config) => Some(config),
+                Err(mut civ_errors) => {
+                    errors.append(&mut civ_errors);
+                    None
+                }
+            },
+            None => None,
+        };
+
+        match (eras, defs, techs, civilization) {
+            (Some(eras), Some(defs), Some(techs), Some(civilization)) if errors.is_empty() => {
+                Ok(Self {
+                    eras,
+                    defs,
+                    techs,
+                    civilization,
+                })
             }
             _ => Err(errors),
         }
@@ -379,6 +404,7 @@ impl Config {
                 eras,
                 defs: GameDefs::empty(),
                 techs: TechTree::empty(),
+                civilization: CivConfig::empty(),
             })
         } else {
             Err(errors)
@@ -400,6 +426,10 @@ impl Config {
 
     pub fn techs(&self) -> &TechTree {
         &self.techs
+    }
+
+    pub fn civilization(&self) -> &CivConfig {
+        &self.civilization
     }
 }
 

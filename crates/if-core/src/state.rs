@@ -150,6 +150,51 @@ impl AutomationState {
     }
 }
 
+/// 一次转生记录（只增）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrestigeRecord {
+    pub layer: String,
+    pub at_game_seconds: f64,
+    pub reward: Dec,
+    pub year: u32,
+}
+
+/// 文明状态：累计销售额、等级、转生货币、永久成长与历史。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CivilizationState {
+    pub lifetime_revenue: Dec,
+    pub level: u32,
+    pub peak_era: u32,
+    pub shards: Dec,
+    pub civ_points: Dec,
+    pub cosmic_points: Dec,
+    pub prestige_count: u32,
+    /// 永久科技 id → 等级。
+    pub permanent: BTreeMap<String, u32>,
+    /// 已选择的遗产 id。
+    pub heritage: Vec<String>,
+    pub history: Vec<PrestigeRecord>,
+}
+
+impl Default for CivilizationState {
+    fn default() -> Self {
+        Self {
+            lifetime_revenue: Dec::ZERO,
+            level: 1,
+            peak_era: 0,
+            shards: Dec::ZERO,
+            civ_points: Dec::ZERO,
+            cosmic_points: Dec::ZERO,
+            prestige_count: 0,
+            permanent: BTreeMap::new(),
+            heritage: Vec::new(),
+            history: Vec::new(),
+        }
+    }
+}
+
 /// 一局游戏的完整状态根。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -201,6 +246,9 @@ pub struct GameState {
 
     /// 已研究科技汇总的乘区缓存（读档/研究完成时重算）。
     pub modifiers: Modifiers,
+
+    /// 文明与转生状态。
+    pub civilization: CivilizationState,
 }
 
 impl Default for GameState {
@@ -222,6 +270,7 @@ impl Default for GameState {
             market: MarketState::default(),
             automation: AutomationState::default(),
             modifiers: Modifiers::default(),
+            civilization: CivilizationState::default(),
         }
     }
 }
@@ -246,6 +295,7 @@ impl GameState {
             market: MarketState::default(),
             automation: AutomationState::default(),
             modifiers: Modifiers::default(),
+            civilization: CivilizationState::default(),
         }
     }
 
@@ -405,6 +455,24 @@ impl GameState {
             self.automation.log.drain(0..overflow);
             changed = true;
         }
+        if self.civilization.level == 0 {
+            self.civilization.level = 1;
+            changed = true;
+        }
+        if self.civilization.lifetime_revenue < Dec::ZERO {
+            self.civilization.lifetime_revenue = Dec::ZERO;
+            changed = true;
+        }
+        for wallet in [
+            &mut self.civilization.shards,
+            &mut self.civilization.civ_points,
+            &mut self.civilization.cosmic_points,
+        ] {
+            if *wallet < Dec::ZERO || !wallet.mantissa().is_finite() {
+                *wallet = Dec::ZERO;
+                changed = true;
+            }
+        }
         changed
     }
 
@@ -480,6 +548,17 @@ impl GameState {
             || !self.modifiers.cost.is_finite()
         {
             return Err("乘区缓存非法");
+        }
+        if self.civilization.level == 0
+            || !self.civilization.lifetime_revenue.mantissa().is_finite()
+            || self.civilization.lifetime_revenue < Dec::ZERO
+        {
+            return Err("文明状态非法");
+        }
+        for record in &self.civilization.history {
+            if record.layer.trim().is_empty() {
+                return Err("转生记录缺少层 id");
+            }
         }
         Ok(())
     }
