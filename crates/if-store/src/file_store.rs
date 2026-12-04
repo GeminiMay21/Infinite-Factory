@@ -218,13 +218,16 @@ impl FileStore {
         }
     }
 
-    /// 现有备份，按修改时间从新到旧。
+    /// 现有备份，按时间从新到旧。
+    ///
+    /// 排序以**文件名里的毫秒时间戳**为准：连续存档可能落在同一秒内，
+    /// 文件系统 mtime 的精度不足以区分先后（Windows 上还会遇到时间戳相同）。
     pub fn backups_newest_first(&self) -> Result<Vec<PathBuf>, StoreError> {
         let dir = self.backup_dir();
         if !dir.is_dir() {
             return Ok(Vec::new());
         }
-        let mut entries: Vec<(SystemTime, PathBuf)> = Vec::new();
+        let mut entries: Vec<(u64, SystemTime, PathBuf)> = Vec::new();
         let read_dir = fs::read_dir(&dir).map_err(|error| io_error(&dir, error))?;
         for entry in read_dir {
             let entry = entry.map_err(|error| io_error(&dir, error))?;
@@ -236,10 +239,10 @@ impl FileStore {
                 .metadata()
                 .and_then(|metadata| metadata.modified())
                 .unwrap_or(UNIX_EPOCH);
-            entries.push((modified, path));
+            entries.push((backup_timestamp(&path), modified, path));
         }
-        entries.sort_by(|a, b| b.0.cmp(&a.0));
-        Ok(entries.into_iter().map(|(_, path)| path).collect())
+        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+        Ok(entries.into_iter().map(|(_, _, path)| path).collect())
     }
 
     /// 编码并原子落盘。
@@ -331,6 +334,15 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, StoreError> {
     file.read_to_end(&mut bytes)
         .map_err(|error| io_error(path, error))?;
     Ok(bytes)
+}
+
+/// 从备份文件名（`slot1_1700000000000.ifsave`）里取出毫秒时间戳。
+fn backup_timestamp(path: &Path) -> u64 {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit('_').next())
+        .and_then(|stamp| stamp.parse::<u64>().ok())
+        .unwrap_or(0)
 }
 
 fn write_and_sync(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {

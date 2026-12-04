@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "pnpm@10.33.4",
   "description": "Infinite Factory 无限工厂 —— Windows 桌面工业文明增量游戏",
   "scripts": {
     "dev": "vite",

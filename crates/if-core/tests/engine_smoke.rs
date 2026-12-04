@@ -13,6 +13,7 @@ use std::{
 };
 
 use if_core::{
+    num::Dec,
     save::{SaveOutcome, SaveSink, SaveStatus},
     Config, Engine, EngineConfig, EngineSession, GameState, SaveReason,
 };
@@ -241,6 +242,30 @@ fn building_commands_apply_and_reject_with_codes() {
     // 未知建筑 → 参数错误。
     let unknown = handle.build_building("nope", 1);
     assert_eq!(unknown.code, Some("E_INVALID"));
+
+    handle.shutdown();
+}
+
+#[test]
+fn market_sell_command_turns_stock_into_money() {
+    let config = Arc::new(Config::embedded().expect("config"));
+    let mut state = GameState::starter(config.defs(), 1_000, 1);
+    state.set_amount("steel", Dec::from_u64(10));
+    let handle = Engine::start(EngineConfig::fast(), EngineSession::new(config, state));
+
+    let ack = handle.sell_resource("steel", None);
+    assert!(ack.ok, "{ack:?}");
+
+    sleep(Duration::from_millis(80));
+    let snapshot = handle.snapshot();
+    // 初始 2000 + 10 吨钢材 × 24 = 2240。
+    assert_eq!(snapshot.money, "2240");
+    let steel = snapshot
+        .resources
+        .iter()
+        .find(|resource| resource.id == "steel")
+        .expect("steel row");
+    assert_eq!(steel.amount, "0");
 
     handle.shutdown();
 }

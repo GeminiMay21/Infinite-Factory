@@ -4,6 +4,7 @@ description = "Infinite Factory 无限工厂 —— Windows 桌面工业文明�
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [lib]
 name = "infinite_factory_lib"

@@ -4,6 +4,7 @@ description = "Infinite Factory 存档持久化：原子落盘、备份轮转、
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 if-core = { path = "../if-core" }

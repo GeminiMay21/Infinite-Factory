@@ -33,6 +33,8 @@ pub struct ResourceView {
     pub capacity: String,
     /// 净速率（单位/游戏秒），已格式化。
     pub rate_per_sec: String,
+    /// 单价（基础价值），已格式化。
+    pub unit_value: String,
     /// `up` / `down` / `flat`。
     pub trend: String,
 }
@@ -180,6 +182,7 @@ impl Snapshot {
                     amount: state.amount(&resource.id).format(),
                     capacity: defs.capacity(&resource.id).format(),
                     rate_per_sec: Dec::from_f64(rate).format(),
+                    unit_value: resource.base_value.format(),
                     trend: if rate > 1e-9 {
                         "up"
                     } else if rate < -1e-9 {

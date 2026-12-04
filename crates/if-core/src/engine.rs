@@ -22,6 +22,7 @@ use crate::{
     calendar::Calendar,
     command::{Ack, EngineCommand},
     config::Config,
+    market,
     offline::OfflineReport,
     production,
     save::{SaveOutcome, SaveReason, SaveSink, SaveStatus},
@@ -200,6 +201,15 @@ impl EngineHandle {
         self.request(|reply| EngineCommand::SetBuildingEnabled {
             def_id: def_id.to_string(),
             enabled,
+            reply,
+        })
+    }
+
+    /// 卖出资源（`amount = None` 表示全部库存）。
+    pub fn sell_resource(&self, res: &str, amount: Option<crate::num::Dec>) -> Ack {
+        self.request(|reply| EngineCommand::SellResource {
+            res: res.to_string(),
+            amount,
             reply,
         })
     }
@@ -438,6 +448,19 @@ impl Engine {
                     );
                     Ack::rejected_with(self.rev, "E_SAVE")
                 };
+                Self::reply(reply, ack);
+                ControlFlow::Continue
+            }
+            EngineCommand::SellResource { res, amount, reply } => {
+                let config = Arc::clone(&self.game_config);
+                let ack = self.mutate(|state| {
+                    market::sell(state, config.defs(), &res, amount).map_err(|error| {
+                        production::ProductionError {
+                            code: error.code,
+                            message: error.message,
+                        }
+                    })
+                });
                 Self::reply(reply, ack);
                 ControlFlow::Continue
             }

@@ -83,6 +83,12 @@ pub enum EngineCommand {
         enabled: bool,
         reply: Option<Sender<Ack>>,
     },
+    /// 卖出资源（`amount = None` 表示全部库存）。
+    SellResource {
+        res: String,
+        amount: Option<crate::num::Dec>,
+        reply: Option<Sender<Ack>>,
+    },
     /// 退出引擎主循环。执行前会自动做一次最终存档。
     Quit,
 }

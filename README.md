@@ -3,11 +3,12 @@
 一款 **Windows 桌面端、长期运行、工业文明进化型挂机增量游戏**。
 玩家从一座简陋的小工厂起步，用游戏时间走过数百上千年，把单厂扩张为跨星球的工业网络。
 
-> 当前状态：**P3 · 工业体系与可视化已完成**（核心层 120 个测试全绿；外壳/前端因本机构建环境退化未能重新编译，详见 [P3 交付报告](docs/P3交付报告.md)）。
+> 当前状态：**P3 完成 + P4 最小切片（手动卖货）**。核心层 127 个测试全绿；
+> 外壳/前端因本机构建环境退化未能重新编译，详见 [P3 交付报告](docs/P3交付报告.md)。
 > 已有：独立引擎线程、配置化分段日历、版本化存档、离线生产结算、`Dec` 大数、
 > 矿→锭→钢→零件→组件四级链、电力约束、多消耗方比例分配、瓶颈告警与生产链图、
-> 建造/升级/启停、托盘实时状态、单实例、文件日志。
-> 尚无科技、市场、自动化——从 P4 开始。
+> 建造/升级/启停、手动卖货换资金、托盘实时状态、单实例、文件日志。
+> 科技树、价格曲线与订单、自动化规则从 P4 后续开始。
 
 ## 文档
 
@@ -33,21 +34,22 @@
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| Rust | 1.99+ | **GNU 工具链** `stable-x86_64-pc-windows-gnu` |
-| MSYS2 | mingw64 | 提供 `gcc` / `as` / `windres` / `dlltool` —— 外壳构建必需 |
+| Rust | 1.100+ | 默认 `stable-x86_64-pc-windows-msvc`（已写入 `rust-toolchain.toml`） |
+| Visual Studio Build Tools | 2022+ | 勾选「使用 C++ 的桌面开发」：提供 `link.exe`、`rc.exe` 与 Windows SDK |
 | Node.js | 24+ | |
-| pnpm | 10+ | |
+| pnpm | 10+ | 可用 `corepack`；仓库已声明 `packageManager: pnpm@10.33.4` |
 
-> **不需要 Visual Studio / MSVC。** 本项目走 GNU 工具链。
-> `if-core` / `if-store` 两个纯 Rust crate 用 rustup 自带的 self-contained 链接器即可编译与测试；
-> 但 **Tauri 外壳** 需要 MSYS2 的 `as.exe`（GNU `dlltool` 生成导入库时调用）与 `windres.exe`
-> （`tauri-build` 编译应用资源），缺一不可。
+> **工具链已于 2026-12-04 切回 MSVC。** MSVC 自带链接器与 `rc.exe`（资源编译），
+> 不再需要 MSYS2 / mingw64。`scripts/env.ps1` 会自动检测并校验 MSVC 安装。
+>
+> 如仍想用 GNU 工具链：改 `rust-toolchain.toml` 为 `stable-x86_64-pc-windows-gnu`，
+> 安装 MSYS2 mingw64（提供 `gcc` / `as` / `windres` / `dlltool`），再用 `env.ps1 -Gnu`。
 
 ## 快速开始
 
 ```powershell
-pnpm install                    # 前端依赖
-. .\scripts\env.ps1             # 注入 MSYS2 mingw64（as / windres / gcc）
+pnpm install                    # 前端依赖（没有 pnpm 时用 corepack pnpm install）
+. .\scripts\env.ps1             # 校验 MSVC，并把 npm 全局 bin（pnpm）注入当前会话 PATH
 pnpm tauri dev                  # 开发模式（或 .\scripts\dev.ps1）
 ```
 
@@ -61,8 +63,9 @@ pnpm tauri dev
 构建可发布的单文件程序：
 
 ```powershell
-pnpm build                                                    # 先产出 dist/
-cargo build --release --features custom-protocol              # 产物 target\release\infinite-factory.exe
+pnpm build                                          # 先产出 dist/
+pnpm tauri build                                    # NSIS 安装包（推荐）
+cargo build --release --features custom-protocol    # 或只出 exe
 ```
 
 > `custom-protocol` 不能省：Tauri 2 用它区分「加载 devUrl」与「内嵌 dist」。
@@ -71,13 +74,22 @@ cargo build --release --features custom-protocol              # 产物 target\re
 质量门禁（提交前必须全绿）：
 
 ```powershell
-.\scripts\check.ps1             # fmt + clippy + test + typecheck + build
+.\scripts\check.ps1             # fmt + clippy + test + typecheck + build（默认联网）
+.\scripts\check.ps1 -Offline    # 只用本地 cargo 缓存
 .\scripts\verify-background.ps1 # 关窗后引擎仍运行的实证
 ```
 
-> 门禁需要 `rustfmt` 与 `clippy` 组件：
-> `rustup component add rustfmt clippy --toolchain stable-x86_64-pc-windows-gnu`。
-> 网络受限时 cargo 默认走 `--offline`（本地缓存）；需要联网时加 `-Online`。
+> 门禁需要 `rustfmt` 与 `clippy`：`rustup component add rustfmt clippy`。
+
+## 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| `link.exe not found` | 确认 VS Build Tools 勾选了「使用 C++ 的桌面开发」，然后重开终端 |
+| `rc.exe not found` | 缺少 Windows SDK：在 VS Installer 里补装「Windows 10/11 SDK」 |
+| `pnpm` 不在 PATH | `. .\scripts\env.ps1`（注入全局 bin），或直接用 `corepack pnpm` |
+| 窗口白屏 | 开发模式需要 `pnpm dev` 在 1420 端口；发布构建需要先 `pnpm build` 且带 `custom-protocol` |
+| 启动即崩、`拒绝访问 (os error 5)` | **UAC 必须启用**：WebView2 不支持在管理员完整性级别运行。检查 `EnableLUA=1`，改完需重启 |
 
 ## 项目结构
 
@@ -140,6 +152,12 @@ target/             构建产物（含测试临时目录，已 gitignore）
 - **瓶颈告警**：电力不足（error）、原料不足、仓储已满、设备闲置、未建造（info），归因来自求解器真实限速
 - **生产链图 API**：快照下发节点（资源/配方）与带流量的边，前端渲染速率表
 - **性能**：1000 个建筑实例的生产推进 release 实测 0.396 ms/拍
+
+### P4 · 进行中（最小切片）
+
+- **手动市场**：按 `resources.json` 的基础价值把资源全部卖出换资金，
+  闭合「生产 → 卖钱 → 扩建」循环；价格曲线、订单与自动销售尚未实现
+- 卖价与数量校验全部在 Rust 侧：未知资源 `E_INVALID`、库存不足 `E_MATERIAL`，失败不改状态
 
 ### 存档格式
 

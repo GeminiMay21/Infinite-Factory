@@ -113,6 +113,16 @@ pub async fn building_toggle(
     Ok(state.0.set_building_enabled(&def_id, enabled))
 }
 
+/// 卖出资源。`amount` 为空表示"全部库存"。
+#[tauri::command]
+pub async fn market_sell(
+    state: State<'_, SharedEngine>,
+    res: String,
+    amount: Option<if_core::Dec>,
+) -> Result<Ack, String> {
+    Ok(state.0.sell_resource(&res, amount))
+}
+
 /// 启动报告：本次是从存档恢复还是新开、离线补算了多少、数据目录在哪。
 #[tauri::command]
 pub fn boot_report(report: State<'_, BootReport>) -> BootReport {

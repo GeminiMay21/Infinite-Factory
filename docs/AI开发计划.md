@@ -848,7 +848,7 @@ pnpm build              # vite build
 |---|---|
 | P4-01 | `technologies.json` 五分支 60+ 节点 + 前置图 + 队列 |
 | P4-02 | 效果乘区接入（科技 → `Modifiers` → 产能/成本/离线效率） |
-| P4-03 | `market`：价格模型、订单生成/过期/结算、自动销售 |
+| P4-03 | `market`：价格模型、订单生成/过期/结算、自动销售 | 🟡 最小切片：手动按基础价值卖货；价格曲线/订单/自动销售未做 |
 | P4-04 | `automation`：规则引擎（触发/动作/冷却/限额） |
 | P4-05 | 前端 Research / Market / Automation 页 |
 

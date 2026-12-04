@@ -34,6 +34,7 @@ export interface ResourceView {
   amount: string;
   capacity: string;
   ratePerSec: string;
+  unitValue: string;
   trend: "up" | "down" | "flat";
 }
 
@@ -175,6 +176,10 @@ export const upgradeBuilding = (defId: string) => invoke<Ack>("building_upgrade"
 /** 启用 / 停用建筑。 */
 export const toggleBuilding = (defId: string, enabled: boolean) =>
   invoke<Ack>("building_toggle", { defId, enabled });
+
+/** 卖出资源；不传 `amount` 表示全部库存。 */
+export const sellResource = (res: string, amount?: string) =>
+  invoke<Ack>("market_sell", { res, amount: amount ?? null });
 
 export const hideWindow = () => invoke<void>("window_hide");
 

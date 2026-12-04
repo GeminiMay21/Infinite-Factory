@@ -31,6 +31,7 @@ pub mod command;
 pub mod config;
 pub mod defs;
 pub mod engine;
+pub mod market;
 pub mod num;
 pub mod offline;
 pub mod production;

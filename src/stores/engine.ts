@@ -7,6 +7,7 @@ import {
   fetchSnapshot,
   fetchStatus,
   saveNow as invokeSaveNow,
+  sellResource as invokeSell,
   setPaused,
   setSpeed,
   toggleBuilding as invokeToggle,
@@ -179,6 +180,10 @@ export const useEngineStore = defineStore("engine", () => {
     await runAction(invokeToggle(defId, enabled));
   }
 
+  async function sellResource(res: string, amount?: string): Promise<void> {
+    await runAction(invokeSell(res, amount));
+  }
+
   return {
     snapshot,
     status,
@@ -198,5 +203,6 @@ export const useEngineStore = defineStore("engine", () => {
     buildBuilding,
     upgradeBuilding,
     toggleBuilding,
+    sellResource,
   };
 });

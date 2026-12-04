@@ -49,13 +49,23 @@ pub struct BootReport {
 }
 
 pub fn run() {
-    let app = tauri::Builder::default()
-        // 单实例必须最先注册：第二个实例启动时直接把窗口唤到前台，然后退出。
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+    let mut builder = tauri::Builder::default();
+
+    // 单实例在部分受限环境（CI、沙箱、没有交互式窗口站）里无法创建命名互斥量，
+    // 会以 "拒绝访问" 让整个应用启动失败。用环境变量可以关掉它做诊断：
+    //   $env:IF_DISABLE_SINGLE_INSTANCE = "1"
+    if std::env::var_os("IF_DISABLE_SINGLE_INSTANCE").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             log("检测到第二个实例：激活已有窗口");
             tray::show_main(app);
-        }))
+        }));
+    } else {
+        log("已按环境变量禁用单实例检查");
+    }
+
+    let app = builder
         .setup(|app| {
+            eprintln!("[boot] setup 开始");
             let report = boot(app.handle())?;
             app.manage(report);
             log("应用已启动：引擎线程独立于窗口运行");
@@ -83,6 +93,7 @@ pub fn run() {
             commands::building_build,
             commands::building_upgrade,
             commands::building_toggle,
+            commands::market_sell,
             commands::boot_report,
             commands::window_hide,
             commands::app_quit,
@@ -262,7 +273,7 @@ fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn Error>> {
 }
 
 /// 根据窗口状态切换前台/后台节拍。
-fn set_background_for(window: &tauri::WebviewWindow) {
+fn set_background_for(window: &tauri::Window) {
     let Some(state) = window.app_handle().try_state::<SharedEngine>() else {
         return;
     };

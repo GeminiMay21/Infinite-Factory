@@ -228,6 +228,17 @@ async function onQuit(): Promise<void> {
             <span class="mono">{{ res.ratePerSec }}/秒</span>
             · 上限 {{ res.capacity }}
           </span>
+          <div class="resource-foot">
+            <span class="resource-value">单价 {{ res.unitValue }}</span>
+            <button
+              class="btn btn--small"
+              type="button"
+              :disabled="res.amount === '0'"
+              @click="engine.sellResource(res.id)"
+            >
+              全部卖出
+            </button>
+          </div>
         </article>
       </div>
 
@@ -511,6 +522,19 @@ async function onQuit(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.resource-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.resource-value {
   color: var(--text-faint);
   font-size: 11px;
 }
