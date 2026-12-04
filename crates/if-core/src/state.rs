@@ -407,7 +407,7 @@ mod tests {
     fn starter_grants_configured_buildings() {
         let config = Config::embedded().expect("config");
         let state = GameState::starter(config.defs(), 1_000, 1);
-        assert_eq!(state.buildings.len(), 3);
+        assert_eq!(state.buildings.len(), 4);
         assert_eq!(state.building("iron_mine").map(|b| b.count), Some(1));
         assert_eq!(state.building("smelter").map(|b| b.level), Some(1));
         assert!(state.validate().is_ok());

@@ -52,6 +52,36 @@ export interface BuildingView {
   maxCount: number;
 }
 
+/** 瓶颈告警（`if_core::analysis::Alert`）。 */
+export interface Alert {
+  id: string;
+  kind: string;
+  severity: "error" | "warn" | "info";
+  message: string;
+}
+
+/** 生产链节点（`if_core::analysis::ChainNode`）。 */
+export interface ChainNode {
+  id: string;
+  label: string;
+  kind: "resource" | "recipe";
+  amount: string;
+  rate: string;
+  tier: number;
+}
+
+/** 生产链边。 */
+export interface ChainEdge {
+  from: string;
+  to: string;
+  rate: string;
+}
+
+export interface ChainGraph {
+  nodes: ChainNode[];
+  edges: ChainEdge[];
+}
+
 /** 引擎快照，字段与 `if_core::Snapshot` 一一对应（Rust 侧 serde camelCase）。 */
 export interface Snapshot {
   rev: number;
@@ -72,6 +102,8 @@ export interface Snapshot {
   money: string;
   resources: ResourceView[];
   buildings: BuildingView[];
+  alerts: Alert[];
+  chain: ChainGraph;
   uptimeSec: number;
   tickIntervalMs: number;
   engineThread: string;

@@ -26,6 +26,7 @@
 #![warn(missing_debug_implementations)]
 
 pub mod calendar;
+pub mod analysis;
 pub mod command;
 pub mod config;
 pub mod defs;

@@ -24,10 +24,7 @@
 //! - 库存是「缓冲展示」，P3 接入仓储约束与瓶颈分析；
 //! - 没有电网，缺电降载留给 P3。
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt,
-};
+use std::{collections::BTreeMap, fmt};
 
 use serde::Serialize;
 
@@ -39,6 +36,8 @@ use crate::{
 
 /// 速率/事件的数值下限。
 const EPSILON: f64 = 1e-9;
+/// 比例分配的最大迭代轮数（浅 DAG，12 轮足够收敛）。
+const MAX_SOLVE_ITERATIONS: usize = 12;
 /// 单次 `advance` 允许的最大事件分段数，超出后退化为一次大步并标记。
 pub const MAX_SEGMENTS: u32 = 4096;
 /// 单段最小前进量，防止浮点贴边导致空转。
@@ -255,57 +254,220 @@ pub fn capacity_rate(state: &GameState, defs: &GameDefs, recipe: &RecipeDef) -> 
     total.max(0.0)
 }
 
-/// 求解当前状态下每条配方的速率（循环/游戏秒），下标与 `defs.recipes()` 对齐。
-pub fn solve_rates(state: &GameState, defs: &GameDefs) -> Vec<f64> {
+/// 速率归因：这条产线被什么卡住了。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Limit {
+    /// 被某项输入卡住（原料或电力）。
+    Resource(String),
+    /// 产出已经满仓。
+    Storage,
+    /// 没有可执行该配方的建筑。
+    NoBuilding,
+}
+
+/// 一次求解的完整结果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solution {
+    /// 每条配方的速率（循环/游戏秒），下标与 `defs.recipes()` 对齐。
+    pub rates: Vec<f64>,
+    /// 每条配方的产能上限（不含输入/仓储约束）。
+    pub capacities: Vec<f64>,
+    /// 每条配方被什么卡住；未受限为 `None`。
+    pub limited_by: Vec<Option<Limit>>,
+}
+
+/// 库存折算成速率的视界：1 秒。
+///
+/// 库存永远可以直接消耗，但只在"不到 1 秒用量"时才会限制速率。这样：
+/// - 满仓导致上游停产时，下游仍能靠库存继续干活（而不是一起停摆）；
+/// - 库存见底时，速率自然收敛到上游供给率，事件循环不会来回抖动。
+const BUFFER_HORIZON: f64 = 1.0;
+
+/// 求解当前状态下每条配方的速率（循环/游戏秒）。
+///
+/// 多消耗方按**比例分配**：同一种资源被多条产线争用时，按各自需求等比缩放。
+/// 迭代若干轮收敛（配方图是浅 DAG，12 轮足够），结果对同一状态确定。
+pub fn solve(state: &GameState, defs: &GameDefs) -> Solution {
     let recipes = defs.recipes();
-    let mut rates = vec![0.0f64; recipes.len()];
-
-    let producers: BTreeSet<&str> = recipes
+    let capacities: Vec<f64> = recipes
         .iter()
-        .flat_map(|recipe| recipe.outputs.iter().map(|output| output.res.as_str()))
+        .map(|recipe| capacity_rate(state, defs, recipe))
         .collect();
-    let mut produced: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut rates = capacities.clone();
 
-    for &index in defs.order() {
-        let recipe = &recipes[index];
-        let mut rate = capacity_rate(state, defs, recipe);
-
-        for input in &recipe.inputs {
-            let quantity = input.amount.to_f64();
-            if quantity <= 0.0 {
-                continue;
-            }
-            let supply = if producers.contains(input.res.as_str()) {
-                produced.get(input.res.as_str()).copied().unwrap_or(0.0)
-            } else if state.amount(&input.res) > Dec::ZERO {
-                // 没有生产者的资源（例如开局库存）可以按需消耗，库存见底后自然归零。
-                f64::INFINITY
-            } else {
-                0.0
-            };
-            rate = rate.min(supply / quantity);
-        }
-
-        // 任一产出已满仓则整条配方停产，避免把产能算成"白扔"。
-        for output in &recipe.outputs {
-            let capacity = defs.capacity(&output.res);
-            if !capacity.is_zero() && state.amount(&output.res) >= capacity {
-                rate = 0.0;
-            }
-        }
-
-        let rate = rate.max(0.0);
-        if !rate.is_finite() {
+    // 产出满仓的产线直接停产（不把产能算成白扔），下游改吃库存。
+    for (index, recipe) in recipes.iter().enumerate() {
+        if rates[index] <= 0.0 {
             continue;
         }
-        rates[index] = rate;
-        for output in &recipe.outputs {
-            let entry = produced.entry(output.res.as_str()).or_insert(0.0);
-            *entry += rate * output.amount.to_f64();
+        let full = recipe.outputs.iter().any(|output| {
+            let capacity = defs.capacity(&output.res);
+            !capacity.is_zero() && state.amount(&output.res) >= capacity
+        });
+        if full {
+            rates[index] = 0.0;
         }
     }
 
-    rates
+    for _ in 0..MAX_SOLVE_ITERATIONS {
+        let produced = produced_rates(defs, &rates);
+        let mut next = rates.clone();
+        let mut changed = false;
+
+        for (index, recipe) in recipes.iter().enumerate() {
+            if capacities[index] <= 0.0 || rates[index] <= 0.0 {
+                continue;
+            }
+
+            let mut scale = 1.0f64;
+            for input in &recipe.inputs {
+                let quantity = input.amount.to_f64();
+                if quantity <= 0.0 {
+                    continue;
+                }
+                let demand = demanded_rate(defs, &rates, &input.res);
+                if demand <= EPSILON {
+                    continue;
+                }
+                let supply = produced.get(input.res.as_str()).copied().unwrap_or(0.0)
+                    + state.amount(&input.res).to_f64() / BUFFER_HORIZON;
+                if supply < demand {
+                    scale = scale.min(supply / demand);
+                }
+            }
+
+            let target = (rates[index] * scale).min(capacities[index]);
+            if (target - rates[index]).abs() > EPSILON {
+                next[index] = target;
+                changed = true;
+            }
+        }
+
+        rates = next;
+        if !changed {
+            break;
+        }
+    }
+
+    let limited_by = attribute_limits(state, defs, &rates, &capacities);
+
+    Solution {
+        rates,
+        capacities,
+        limited_by,
+    }
+}
+
+/// 便捷入口：只要速率。
+pub fn solve_rates(state: &GameState, defs: &GameDefs) -> Vec<f64> {
+    solve(state, defs).rates
+}
+
+/// 所有产线的产出速率（单位/游戏秒）。
+fn produced_rates<'a>(defs: &'a GameDefs, rates: &[f64]) -> BTreeMap<&'a str, f64> {
+    let mut produced: BTreeMap<&str, f64> = BTreeMap::new();
+    for (index, recipe) in defs.recipes().iter().enumerate() {
+        let rate = rates.get(index).copied().unwrap_or(0.0);
+        for output in &recipe.outputs {
+            *produced.entry(output.res.as_str()).or_insert(0.0) +=
+                rate * output.amount.to_f64();
+        }
+    }
+    produced
+}
+
+/// 某资源的合计需求速率（单位/游戏秒）。
+fn demanded_rate(defs: &GameDefs, rates: &[f64], resource: &str) -> f64 {
+    let mut demand = 0.0;
+    for (index, recipe) in defs.recipes().iter().enumerate() {
+        let rate = rates.get(index).copied().unwrap_or(0.0);
+        for input in &recipe.inputs {
+            if input.res == resource {
+                demand += rate * input.amount.to_f64();
+            }
+        }
+    }
+    demand
+}
+
+/// 事后归因：每条没跑满产能的产线，到底被什么卡住。
+///
+/// 归因用**产能需求**而不是当前速率：当整条链都停摆时，当前需求也是 0，
+/// 只有按"如果满负荷需要多少"才能找出真正短缺的那项资源。
+fn attribute_limits<'a>(
+    state: &GameState,
+    defs: &'a GameDefs,
+    rates: &[f64],
+    capacities: &[f64],
+) -> Vec<Option<Limit>> {
+    let produced = produced_rates(defs, rates);
+    let mut limits = vec![None; defs.recipes().len()];
+
+    let storage_full: Vec<bool> = defs
+        .recipes()
+        .iter()
+        .map(|recipe| {
+            recipe.outputs.iter().any(|output| {
+                let capacity = defs.capacity(&output.res);
+                !capacity.is_zero() && state.amount(&output.res) >= capacity
+            })
+        })
+        .collect();
+
+    // 满负荷时每种资源的合计需求。
+    let potential_demand = |resource: &str| -> f64 {
+        let mut total = 0.0;
+        for (index, recipe) in defs.recipes().iter().enumerate() {
+            if capacities[index] <= 0.0 || storage_full[index] {
+                continue;
+            }
+            for input in &recipe.inputs {
+                if input.res == resource {
+                    total += capacities[index] * input.amount.to_f64();
+                }
+            }
+        }
+        total
+    };
+
+    for (index, _recipe) in defs.recipes().iter().enumerate() {
+        if capacities[index] <= 0.0 {
+            limits[index] = Some(Limit::NoBuilding);
+            continue;
+        }
+        if rates[index] + EPSILON >= capacities[index] {
+            continue;
+        }
+        if storage_full[index] {
+            limits[index] = Some(Limit::Storage);
+            continue;
+        }
+
+        let mut worst: Option<(f64, &'a str)> = None;
+        for input in &defs.recipes()[index].inputs {
+            let demand = potential_demand(input.res.as_str());
+            if demand <= EPSILON {
+                continue;
+            }
+            let supply = produced.get(input.res.as_str()).copied().unwrap_or(0.0)
+                + state.amount(&input.res).to_f64() / BUFFER_HORIZON;
+            let factor = supply / demand;
+            if factor < 0.999 {
+                worst = Some(match worst {
+                    Some((current, current_res)) if current <= factor => {
+                        (current, current_res)
+                    }
+                    _ => (factor, input.res.as_str()),
+                });
+            }
+        }
+        if let Some((_, resource)) = worst {
+            limits[index] = Some(Limit::Resource(resource.to_string()));
+        }
+    }
+
+    limits
 }
 
 /// 各资源的净速率（单位/游戏秒），用于 UI 趋势与事件计算。
@@ -649,5 +811,118 @@ mod tests {
         assert!(net["iron_ingot"] > 0.0);
         assert!((net["iron_ore"]).abs() < 1e-9);
         assert!(net["coal"] > 0.0);
+    }
+
+    #[test]
+    fn shared_resource_is_split_proportionally() {
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        state.add_building("coal_plant", 1);
+
+        let solution = solve(&state, defs);
+        let rate = |recipe_id: &str| {
+            solution.rates[defs
+                .recipes()
+                .iter()
+                .position(|recipe| recipe.id == recipe_id)
+                .expect("recipe")] / 1.0
+        };
+
+        // 煤供给 1/3 ≈ 0.3333/s；满负荷需求 = 冶炼 0.25 + 电厂 1.0 = 1.25。
+        // 比例 = 0.2667：冶炼 0.0667，燃煤电厂 0.1333。
+        let smelt = rate("smelt_iron");
+        let coal_power = rate("coal_power");
+        assert!(
+            (smelt - 0.25 * 0.333_333 / 1.25).abs() < 1e-4,
+            "smelt={smelt}"
+        );
+        assert!(
+            (coal_power - 0.5 * 0.333_333 / 1.25).abs() < 1e-4,
+            "coal_power={coal_power}"
+        );
+        // 两条产线都在被煤限速。
+        let coal_limited = solution
+            .limited_by
+            .iter()
+            .filter(|limit| **limit == Some(Limit::Resource("coal".to_string())))
+            .count();
+        assert_eq!(coal_limited, 2);
+    }
+
+    #[test]
+    fn storage_full_producer_stops_but_consumers_drain_stock() {
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        let capacity = defs.capacity("power");
+        state.set_amount("power", capacity);
+
+        let before = state.amount("iron_ingot");
+        advance(&mut state, defs, 40.0);
+
+        assert!(
+            state.amount("iron_ingot") > before,
+            "风电满仓停产时，冶炼应继续消耗库存电力"
+        );
+        assert!(
+            state.amount("power") < capacity,
+            "电力库存应被消耗"
+        );
+    }
+
+    #[test]
+    fn multi_level_chain_produces_components() {
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        state.money = Dec::from_u64(1_000_000);
+        state.add_building("steel_mill", 1);
+        state.add_building("machine_shop", 1);
+        state.add_building("assembly_plant", 1);
+        state.set_amount("steel", Dec::from_u64(100));
+        state.set_amount("part", Dec::from_u64(50));
+        state.set_amount("iron_ingot", Dec::from_u64(200));
+
+        let report = advance(&mut state, defs, 120.0);
+        assert!(state.amount("component") > Dec::ZERO);
+        assert!(report.produced.contains_key("component"));
+        assert!(report.produced.contains_key("part"));
+        assert!(report.produced.contains_key("steel"));
+    }
+
+    #[test]
+    fn thousand_building_entries_stay_within_budget() {
+        use crate::state::BuildingState;
+
+        let (mut state, config) = starter_state();
+        let defs = config.defs();
+        // 1000 个独立建筑实例（每个 count = 1），覆盖四条基础产线。
+        state.buildings.clear();
+        let defs_ids = ["iron_mine", "coal_mine", "wind_turbine", "smelter"];
+        let mut id = 1u64;
+        for round in 0..250 {
+            for def_id in defs_ids {
+                state.buildings.push(BuildingState {
+                    id,
+                    def_id: def_id.to_string(),
+                    level: 1 + (round % 5),
+                    count: 1,
+                    enabled: true,
+                });
+                id += 1;
+            }
+        }
+        state.next_building_id = id;
+
+        let _ = advance(&mut state, defs, 1.0);
+        let start = std::time::Instant::now();
+        let rounds = 100;
+        for _ in 0..rounds {
+            let _ = advance(&mut state, defs, 1.0);
+        }
+        let per_tick_ms = start.elapsed().as_secs_f64() * 1000.0 / rounds as f64;
+        eprintln!("[perf] 1000 建筑单拍：{per_tick_ms:.3} ms（{}）", if cfg!(debug_assertions) { "debug" } else { "release" });
+        assert!(
+            per_tick_ms < 5.0,
+            "1000 建筑单拍 {per_tick_ms:.3} ms 超出预算（debug 下上限 5ms）"
+        );
     }
 }

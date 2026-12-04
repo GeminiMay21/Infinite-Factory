@@ -213,7 +213,7 @@ fn production_runs_inside_engine() {
         .find(|resource| resource.id == "iron_ingot")
         .expect("iron ingot row");
     assert_ne!(ingot.amount, "0", "引擎应真的在冶炼铁锭");
-    assert_eq!(snapshot.buildings.len(), 4);
+    assert_eq!(snapshot.buildings.len(), 8);
 }
 
 #[test]

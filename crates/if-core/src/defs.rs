@@ -571,11 +571,11 @@ mod tests {
     fn embedded_defs_are_valid() {
         let config = Config::embedded().expect("embedded config");
         let defs = config.defs();
-        assert_eq!(defs.resources().len(), 4);
-        assert_eq!(defs.buildings().len(), 4);
-        assert_eq!(defs.recipes().len(), 4);
-        assert_eq!(defs.order().len(), 4);
-        assert_eq!(defs.starting().len(), 3);
+        assert_eq!(defs.resources().len(), 7);
+        assert_eq!(defs.buildings().len(), 8);
+        assert_eq!(defs.recipes().len(), 8);
+        assert_eq!(defs.order().len(), 8);
+        assert_eq!(defs.starting().len(), 4);
     }
 
     #[test]

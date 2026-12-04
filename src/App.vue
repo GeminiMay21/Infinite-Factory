@@ -2,9 +2,13 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import Dashboard from "./views/Dashboard.vue";
+import Production from "./views/Production.vue";
 import { useEngineStore } from "./stores/engine";
 
 const engine = useEngineStore();
+
+/** 单页内视图切换：离线环境装不上 vue-router，P3 先用最简单的两页切换。 */
+const view = ref<"dashboard" | "production">("dashboard");
 
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | null = null;
@@ -85,19 +89,33 @@ const statusClass = computed(() => ({
       </div>
 
       <nav class="rail-nav">
-        <button class="nav-item is-active" type="button">
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'dashboard' }"
+          type="button"
+          @click="view = 'dashboard'"
+        >
           <span>总览</span>
           <small>Dashboard</small>
         </button>
+        <button
+          class="nav-item"
+          :class="{ 'is-active': view === 'production' }"
+          type="button"
+          @click="view = 'production'"
+        >
+          <span>生产链</span>
+          <small>Production</small>
+        </button>
         <p class="rail-note">
-          工厂 / 生产链 / 科技 / 市场 / 文明 / 档案等页面，按计划 P3–P7 接入真实数据后逐个开放。
+          科技 / 市场 / 文明 / 档案等页面，按计划 P4–P7 接入真实数据后逐个开放。
         </p>
       </nav>
 
       <div class="rail-foot">
         <span class="dot" :class="{ 'dot--live': engine.connected }" />
         <span class="mono">{{ engine.status?.engineThread ?? "if-engine" }}</span>
-        <span class="rail-version">v0.1.0 · P2</span>
+        <span class="rail-version">v0.1.0 · P3</span>
       </div>
     </aside>
 
@@ -135,7 +153,8 @@ const statusClass = computed(() => ({
       </header>
 
       <main class="content">
-        <Dashboard />
+        <Dashboard v-if="view === 'dashboard'" />
+        <Production v-else />
       </main>
     </div>
   </div>

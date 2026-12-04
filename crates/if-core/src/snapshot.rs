@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 use crate::{
+    analysis::{self, Alert, ChainGraph},
     calendar::Calendar,
     defs::GameDefs,
     num::Dec,
@@ -87,6 +88,10 @@ pub struct Snapshot {
     pub resources: Vec<ResourceView>,
     /// 建筑列表（按配置顺序，未建造的也会出现，`count = 0`）。
     pub buildings: Vec<BuildingView>,
+    /// 当前瓶颈告警（按资源/仓储/建造聚合）。
+    pub alerts: Vec<Alert>,
+    /// 生产链图（资源节点 + 配方节点 + 流量边）。
+    pub chain: ChainGraph,
     /// 引擎已运行秒数（本次会话）。
     pub uptime_sec: f64,
     /// 当前节拍间隔（毫秒）：前台 250，后台 1000。
@@ -135,6 +140,11 @@ impl Snapshot {
             money: "0".to_string(),
             resources: Vec::new(),
             buildings: Vec::new(),
+            alerts: Vec::new(),
+            chain: ChainGraph {
+                nodes: Vec::new(),
+                edges: Vec::new(),
+            },
             uptime_sec: 0.0,
             tick_interval_ms: 0,
             engine_thread: String::from("if-engine"),
@@ -153,8 +163,10 @@ impl Snapshot {
     ) -> Self {
         let date = calendar.date_at(state.game_seconds);
         let era = calendar.era_at(state.game_seconds);
-        let rates = production::solve_rates(state, defs);
-        let net = production::net_rates(defs, &rates);
+        let solution = production::solve(state, defs);
+        let net = production::net_rates(defs, &solution.rates);
+        let alerts = analysis::analyze_with(state, defs, &solution);
+        let chain = analysis::chain_graph(state, defs, &solution);
 
         let resources = defs
             .resources()
@@ -243,6 +255,8 @@ impl Snapshot {
             money: state.money.format(),
             resources,
             buildings,
+            alerts,
+            chain,
             uptime_sec: meta.uptime_sec,
             tick_interval_ms: meta.tick_interval_ms,
             engine_thread: meta.engine_thread.to_string(),
@@ -313,8 +327,8 @@ mod tests {
         assert_eq!(snapshot.speed, 2.0);
         assert_eq!(snapshot.save.writes, 3);
         assert_eq!(snapshot.engine_thread, "if-engine-test");
-        assert_eq!(snapshot.resources.len(), 4);
-        assert_eq!(snapshot.buildings.len(), 4);
+        assert_eq!(snapshot.resources.len(), 7);
+        assert_eq!(snapshot.buildings.len(), 8);
 
         let ore = snapshot
             .resources

@@ -18,6 +18,14 @@
       "capacity": "500000"
     },
     {
+      "id": "power",
+      "name": "电力",
+      "category": "energy",
+      "unit": "MW",
+      "baseValue": "0.5",
+      "capacity": "20000"
+    },
+    {
       "id": "iron_ingot",
       "name": "铁锭",
       "category": "intermediate",
@@ -28,10 +36,26 @@
     {
       "id": "steel",
       "name": "钢材",
-      "category": "product",
+      "category": "intermediate",
       "unit": "吨",
       "baseValue": "24",
       "capacity": "200000"
+    },
+    {
+      "id": "part",
+      "name": "机械零件",
+      "category": "component",
+      "unit": "件",
+      "baseValue": "60",
+      "capacity": "100000"
+    },
+    {
+      "id": "component",
+      "name": "精密组件",
+      "category": "product",
+      "unit": "件",
+      "baseValue": "180",
+      "capacity": "50000"
     }
   ]
 }

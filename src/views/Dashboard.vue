@@ -171,11 +171,11 @@ async function onQuit(): Promise<void> {
   <div class="dashboard">
     <section class="card hero">
       <div class="hero-main">
-        <p class="eyebrow">P2 · 基础生产与离线结算</p>
+        <p class="eyebrow">P3 · 工业体系与可视化</p>
         <h1>矿进炉，钢出线</h1>
         <p class="lede">
-          铁矿石经冶炼成锭，再精炼为钢材；生产按事件边界推进，离线与在线走同一套求解器。
-          关掉窗口后产线继续跑，下次启动按现实时间补算并给出报告。
+          铁矿石经冶炼成锭，再精炼为钢材、加工为零件、组装成组件；电力作为一等资源参与约束。
+          生产按事件边界推进，离线与在线走同一套求解器。
         </p>
       </div>
 
@@ -334,12 +334,12 @@ async function onQuit(): Promise<void> {
 
     <section class="card next">
       <div>
-        <p class="eyebrow">下一阶段 P3 · 工业体系与可视化</p>
-        <h2>电网、仓储瓶颈与生产链图</h2>
+        <p class="eyebrow">下一阶段 P4 · 科技与自动化</p>
+        <h2>科技树、市场订单与自动化规则</h2>
       </div>
       <p class="next-body">
-        P2 打通了矿 → 锭 → 钢的求解与离线结算。P3 接入发电/耗电、仓储容量与溢出、
-        瓶颈分析与生产链图，让"为什么停产"一眼可见。
+        P3 打通了多级配方、电力约束、比例分配与瓶颈告警。P4 接入五分支科技树、效果乘区、
+        市场价格与订单、自动化规则引擎，让工厂从"手动点按钮"走向"无人值守"。
       </p>
     </section>
   </div>

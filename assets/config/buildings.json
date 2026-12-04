@@ -3,7 +3,8 @@
   "starting": [
     { "building": "iron_mine", "count": 1 },
     { "building": "coal_mine", "count": 1 },
-    { "building": "smelter", "count": 1 }
+    { "building": "smelter", "count": 1 },
+    { "building": "wind_turbine", "count": 1 }
   ],
   "buildings": [
     {
@@ -29,12 +30,34 @@
       "maxLevel": 50
     },
     {
+      "id": "wind_turbine",
+      "name": "风力发电机",
+      "tier": 1,
+      "recipe": "wind_power",
+      "moneyCost": "180",
+      "resourceCosts": [],
+      "upgradeRatio": 1.12,
+      "maxCount": 30,
+      "maxLevel": 50
+    },
+    {
       "id": "smelter",
       "name": "冶炼厂",
       "tier": 1,
       "recipe": "smelt_iron",
       "moneyCost": "260",
       "resourceCosts": [{ "res": "iron_ore", "amount": "20" }],
+      "upgradeRatio": 1.18,
+      "maxCount": 20,
+      "maxLevel": 50
+    },
+    {
+      "id": "coal_plant",
+      "name": "燃煤电厂",
+      "tier": 2,
+      "recipe": "coal_power",
+      "moneyCost": "320",
+      "resourceCosts": [{ "res": "coal", "amount": "50" }],
       "upgradeRatio": 1.18,
       "maxCount": 20,
       "maxLevel": 50
@@ -47,6 +70,28 @@
       "moneyCost": "620",
       "resourceCosts": [{ "res": "iron_ingot", "amount": "40" }],
       "upgradeRatio": 1.2,
+      "maxCount": 20,
+      "maxLevel": 50
+    },
+    {
+      "id": "machine_shop",
+      "name": "机械车间",
+      "tier": 3,
+      "recipe": "make_part",
+      "moneyCost": "900",
+      "resourceCosts": [{ "res": "steel", "amount": "60" }],
+      "upgradeRatio": 1.22,
+      "maxCount": 20,
+      "maxLevel": 50
+    },
+    {
+      "id": "assembly_plant",
+      "name": "总装厂",
+      "tier": 3,
+      "recipe": "make_component",
+      "moneyCost": "1500",
+      "resourceCosts": [{ "res": "part", "amount": "40" }],
+      "upgradeRatio": 1.24,
       "maxCount": 20,
       "maxLevel": 50
     }

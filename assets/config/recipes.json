@@ -18,11 +18,28 @@
       "building": "coal_mine"
     },
     {
+      "id": "wind_power",
+      "name": "风力发电",
+      "inputs": [],
+      "outputs": [{ "res": "power", "amount": "5" }],
+      "cycleSec": 3.0,
+      "building": "wind_turbine"
+    },
+    {
+      "id": "coal_power",
+      "name": "燃煤发电",
+      "inputs": [{ "res": "coal", "amount": "2" }],
+      "outputs": [{ "res": "power", "amount": "20" }],
+      "cycleSec": 2.0,
+      "building": "coal_plant"
+    },
+    {
       "id": "smelt_iron",
       "name": "冶炼铁锭",
       "inputs": [
         { "res": "iron_ore", "amount": "2" },
-        { "res": "coal", "amount": "1" }
+        { "res": "coal", "amount": "1" },
+        { "res": "power", "amount": "1" }
       ],
       "outputs": [{ "res": "iron_ingot", "amount": "1" }],
       "cycleSec": 4.0,
@@ -31,10 +48,36 @@
     {
       "id": "make_steel",
       "name": "精炼钢材",
-      "inputs": [{ "res": "iron_ingot", "amount": "2" }],
+      "inputs": [
+        { "res": "iron_ingot", "amount": "2" },
+        { "res": "power", "amount": "2" }
+      ],
       "outputs": [{ "res": "steel", "amount": "1" }],
       "cycleSec": 6.0,
       "building": "steel_mill"
+    },
+    {
+      "id": "make_part",
+      "name": "加工零件",
+      "inputs": [
+        { "res": "steel", "amount": "2" },
+        { "res": "power", "amount": "3" }
+      ],
+      "outputs": [{ "res": "part", "amount": "1" }],
+      "cycleSec": 5.0,
+      "building": "machine_shop"
+    },
+    {
+      "id": "make_component",
+      "name": "组装组件",
+      "inputs": [
+        { "res": "part", "amount": "2" },
+        { "res": "iron_ingot", "amount": "1" },
+        { "res": "power", "amount": "5" }
+      ],
+      "outputs": [{ "res": "component", "amount": "1" }],
+      "cycleSec": 8.0,
+      "building": "assembly_plant"
     }
   ]
 }
