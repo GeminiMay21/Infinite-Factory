@@ -1,0 +1,10 @@
+[package]
+name = "if-core"
+description = "Infinite Factory 游戏核心：时间、状态、快照与引擎线程（P0 骨架）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+crossbeam-channel = { workspace = true }

@@ -31,7 +31,7 @@
 |---|---|
 | 现有代码 | **无**。目录下只有 `docs/任务书.md` 与一张 UI 参考图。属于从零搭建，不存在"推翻旧架构"风险，但需要先立规矩再写代码。 |
 | 核心架构 | Tauri 2 外壳 + **独立 Rust 引擎线程**（独占 `GameState`，无锁）+ **独立 SQLite 写线程** + Vue 3 只做渲染与命令发送。引擎不依赖 WebView 存活。 |
-| 最高风险 | **本机没有 MSVC 链接器，`cargo build` 当前直接失败**（已实测）。这是开工前必须解决的环境门禁，见 R0。 |
+| 最高风险 | ~~本机没有 MSVC 链接器~~ → **已改用 GNU 工具链并通过实测**（构建 + 启动 + 关闭窗口后台存活）。MSVC 因微软 CDN 在当前网络下不可达而暂不采用，随时可切，见 R0。 |
 | 时间模型 | 游戏秒为唯一真值，日历由分段配置换算；年份边界是**调度事件**而非采样判断，保证离线也能逐年生成报告。 |
 | 数值模型 | 自研 `Dec`（f64 尾数 + i32 指数，10 位有效数字风格），前端只接收字符串，全链路不出现 JS Number 运算。 |
 | 离线模型 | 与在线**同一套 `advance()`**，靠"事件边界分段 + 稳态解析推进"压缩长离线，禁止用一条收益公式代替生产链。 |
@@ -98,12 +98,13 @@ D:\Document\Infinite Factory\
 | Tauri CLI | `@tauri-apps/cli` | `2.13.0` | 走 pnpm devDependency，不装全局 |
 | 前端框架 | Vue | `3.5.47` | `<script setup>` + TS |
 | 构建 | Vite | `8.4.1` | |
-| 语言 | TypeScript | `7.0.2` | ⚠️ 7.x 为原生编译器，与 `vue-tsc@3.3` 的兼容性需 P0 实测；失败即回退 `5.9.x` |
+| 语言 | TypeScript | `5.9.3` | 实测 TS 7.0.2（原生编译器）与 `vue-tsc@3.3` 组合风险高，P0 锁定 5.9.x；升级单独验证 |
 | 状态 | Pinia | `4.1.0` | 只存"快照的投影"，不存权威状态 |
 | 路由 | vue-router | `5.6.1` | 12 页 |
 | 图表 | ECharts | `6.1.0` | 按需引入，懒加载 |
 | 单测(前端) | Vitest | `5.1.2` | 纯函数与格式化优先 |
 | 游戏核心 | Rust | `1.100.0` | `if-core` 纯逻辑 crate |
+| 编译工具链 | `stable-x86_64-pc-windows-gnu` + MSYS2 mingw64 | Rust 1.100 / gcc 16.2 | ⚠️ 非 MSVC 路线：产物依赖 `WebView2Loader.dll`（tauri-build 自动拷贝到 exe 旁）；原因见 R0 |
 | 异步 | tokio | `1.54` | **仅**用于 Tauri 侧命令与 I/O；引擎用 `std::thread`，不用 async |
 | 数据库 | rusqlite | `0.43`（`bundled`） | 自带 SQLite，避免用户机器缺 DLL |
 | 序列化 | serde / serde_json | `1.0.229` / `1.0.154` | 存档用 `postcard`（紧凑二进制） |
@@ -761,7 +762,7 @@ pnpm build              # vite build
 
 | ID | 任务 | 产出 |
 |---|---|---|
-| P0-01 | **环境门禁**：安装 VS Build Tools 2022（C++ 生成工具 + Win10/11 SDK）→ `cargo build` 通过；或实测 GNU 链接 Tauri 是否可行 | 一份"环境可用"结论 |
+| P0-01 | ✅ **环境门禁（已完成）**：验证 GNU 工具链可构建并运行 Tauri 2 应用（MSVC 因网络不可用） | `rust-toolchain.toml` + `scripts/env.ps1` |
 | P0-02 | `git init` + `.gitignore` + 目录骨架 + 根 workspace | 仓库 |
 | P0-03 | 最小 Tauri 2 + Vue 3 + TS + Vite 工程（手写，不用模板，避免多余依赖） | 可 `dev` 启动 |
 | P0-04 | 验证 `vue-tsc@3.3` 与 TS 7.0 兼容；失败则锁 5.9 | 版本结论 |
@@ -908,7 +909,7 @@ AI 执行时的实际节奏取决于每阶段返工量；P0/P2/P5 是最容易�
 
 | ID | 风险 | 概率 | 影响 | 应对 | 预警信号 |
 |---|---|---|---|---|---|
-| **R0** | **本机无 MSVC 链接器，Rust 无法链接** | 已发生 | 阻断 | 装 VS Build Tools 2022；或实测 GNU 路径 | `cargo build` exit=101 |
+| **R0** | **本机无 MSVC 链接器** | 已发生 / 已解除 | — | 改用 **GNU 工具链**（`stable-x86_64-pc-windows-gnu` + MSYS2 mingw64），已实测：构建、启动、关闭窗口后台存活全部通过；`cargo build` 不再是阻断项 | 换机器、或引入仅提供 MSVC 预编译库的插件时重新验证 |
 | R1 | WebView2 内存导致总内存 > 150 MB | 中 | 中 | 路由不常驻、图表懒加载、列表虚拟化；**若实测不可达，如实上报并重议指标** | 空载 RSS > 120 MB |
 | R2 | TS 7 与 `vue-tsc` 不兼容 | 中 | 低 | 回退 TS 5.9，锁版本 | `pnpm typecheck` 报内部错误 |
 | R3 | 离线模拟分段爆炸（长离线 + 复杂链） | 中 | 高 | 段数上限 + 退化离散 + 告警；用 sim 工具压测 | 离线 100 年 > 5s |
@@ -983,7 +984,7 @@ docs(plan): 更新模块清单
 
 | # | 决策 | 选项 | 推荐 | 影响 |
 |---|---|---|---|---|
-| D1 | **编译工具链** | A. 安装 VS Build Tools 2022（3–6 GB）<br>B. 先试 GNU 工具链（零安装，风险高） | **A** | 决定 P0 能否开工；B 若失败仍要回到 A |
+| D1 | **编译工具链** | A. VS Build Tools 2022<br>B. GNU 工具链（零安装） | **B（已落地）** | A 在当前网络下无法下载（微软 CDN 不可达）；B 已实测可用。切换成本仅一行配置 + 重建 `target/`，不构成架构锁定 |
 | D2 | 游戏年时长曲线 | A. 见 3.3 初值（第 1000 年 ≈ 73 天）<br>B. 更快的"测试友好"曲线（第 1000 年 ≈ 20 天） | **A**，P8 用 sim 校准 | 决定"长期"的手感与耐心门槛 |
 | D3 | 大数值方案 | A. 自研 `Dec`<br>B. `rust_decimal`（范围不足）<br>C. `bigdecimal`（慢） | **A** | 决定 §12.1 能否满足 |
 | D4 | 美术资源 | A. 纯 CSS + 图标（无位图）<br>B. 关键页配 AI 生成插图<br>C. 后续外包 | **A 起步**，M7 前再定 | 影响 UI 工作量与体积 |
@@ -998,15 +999,16 @@ docs(plan): 更新模块清单
 
 按顺序执行，约 2–3 小时：
 
-1. **P0-01 环境门禁**（最重要）
-   - 打开 VS Installer → 安装"使用 C++ 的桌面开发"（含 MSVC v143 + Windows 10/11 SDK）。
-   - 装完重开终端，`cargo new probe && cargo build` 必须成功。
-   - 若不愿装：先跑 `cargo +stable-x86_64-pc-windows-gnu build` 验证 GNU 可行，再试一个最小 Tauri 应用（可能卡在 `WebView2LoaderStatic.lib`）。
-2. **P0-02 仓库初始化**：`git init`、`.gitignore`（`target/`、`node_modules/`、`dist/`、`*.db`、`backups/`）。
-3. **P0-03 骨架**：按 5.3 建目录；`src-tauri` 最小配置；`src/main.ts` 一个空壳页。
-4. **P0-05 心跳**：起一个 `std::thread` 每秒打印 `tick`，证明"引擎独立于 UI"。
-5. **P0-06 托盘**：图标 + 关闭隐藏 + 托盘恢复。
-6. **P0-07 门禁脚本**：`scripts/check.ps1`。
+1. **P0-01 环境门禁**（已完成，无需 MSVC）
+   - 确认 `rustup toolchain list` 含 `stable-x86_64-pc-windows-gnu`。
+   - 运行 `. .\scripts\env.ps1` 注入 MSYS2 mingw64（gcc / windres / dlltool）。
+   - 验证：`cargo build` 与 `pnpm tauri dev` 均可运行。
+2. **P0-02 仓库初始化**（已完成）：`.gitignore`、Cargo workspace、目录骨架。
+3. **P0-03 骨架**（已完成）：Tauri 2 + Vue 3 + Vite + Pinia，`src-tauri` 最小配置。
+4. **P0-05 心跳**（已完成）：`if-core` 引擎线程 + 5 秒看门狗日志。
+5. **P0-06 托盘**（已完成）：托盘图标 + 关闭隐藏 + 双击恢复 + 暂停/退出。
+6. **P0-07 门禁脚本**（已完成）：`scripts/check.ps1`。
+7. **下一步 P1**：SQLite 存档、版本迁移、退出前落盘、托盘实时状态。
 7. 输出 P0 交付报告，进入 P1。
 
 ---

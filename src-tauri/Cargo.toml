@@ -1,0 +1,24 @@
+[package]
+name = "infinite-factory"
+description = "Infinite Factory 无限工厂 —— Windows 桌面工业文明增量游戏"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "infinite_factory_lib"
+crate-type = ["rlib"]
+
+# 生产构建必须启用 custom-protocol：Tauri 2 用它区分「加载 devUrl」与「加载内嵌 dist」。
+# `pnpm tauri build` 会自动传；直接 `cargo build --release` 时必须手动加。
+[features]
+default = []
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = ["tray-icon"] }
+serde = { workspace = true }
+if-core = { path = "../crates/if-core" }

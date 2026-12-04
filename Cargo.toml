@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/if-core",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "proprietary"
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+crossbeam-channel = "0.5.17"
+
+# 发布构建：体积优先。
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = true
+
+# 开发构建：保留调试信息但降低优化，保证编译速度。
+[profile.dev]
+debug = 1

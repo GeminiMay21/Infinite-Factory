@@ -1,0 +1,26 @@
+{
+  "name": "infinite-factory",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Infinite Factory 无限工厂 —— Windows 桌面工业文明增量游戏",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "pinia": "4.1.0",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "@vitejs/plugin-vue": "6.1.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vue-tsc": "3.3.14"
+  }
+}

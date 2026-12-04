@@ -1,0 +1,289 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+
+import Dashboard from "./views/Dashboard.vue";
+import { useEngineStore } from "./stores/engine";
+
+const engine = useEngineStore();
+
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval> | null = null;
+
+onMounted(() => {
+  engine.start();
+  clock = setInterval(() => {
+    now.value = Date.now();
+  }, 1000);
+});
+
+onUnmounted(() => {
+  engine.stop();
+  if (clock !== null) {
+    clearInterval(clock);
+  }
+});
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+const realTime = computed(() =>
+  new Date(now.value).toLocaleString("zh-CN", { hour12: false }),
+);
+
+const gameDate = computed(() => {
+  const snapshot = engine.snapshot;
+  if (!snapshot) return "——";
+  const time = `${pad(snapshot.hour)}:${pad(snapshot.minute)}`;
+  return `第 ${snapshot.year} 年 ${snapshot.month} 月 ${snapshot.day} 日 ${time}`;
+});
+
+const era = computed(() => engine.snapshot?.era ?? "——");
+
+const statusLabel = computed(() => {
+  if (!engine.connected) return "未连接引擎";
+  return engine.snapshot?.paused ? "已暂停" : "运行中";
+});
+
+const statusClass = computed(() => ({
+  "pill--live": engine.connected && !engine.snapshot?.paused,
+  "pill--paused": engine.connected && Boolean(engine.snapshot?.paused),
+  "pill--error": !engine.connected,
+}));
+</script>
+
+<template>
+  <div class="shell">
+    <aside class="rail">
+      <div class="brand">
+        <span class="brand-mark">IF</span>
+        <span class="brand-text">
+          <strong>INFINITE FACTORY</strong>
+          <small>无限工厂</small>
+        </span>
+      </div>
+
+      <nav class="rail-nav">
+        <button class="nav-item is-active" type="button">
+          <span>总览</span>
+          <small>Dashboard</small>
+        </button>
+        <p class="rail-note">
+          工厂 / 生产链 / 科技 / 市场 / 文明 / 档案等页面，按计划 P1–P7 接入真实数据后逐个开放。
+        </p>
+      </nav>
+
+      <div class="rail-foot">
+        <span class="dot" :class="{ 'dot--live': engine.connected }" />
+        <span class="mono">{{ engine.status?.engineThread ?? "if-engine" }}</span>
+        <span class="rail-version">v0.1.0 · P0</span>
+      </div>
+    </aside>
+
+    <div class="stage">
+      <header class="topbar">
+        <div class="topbar-cell">
+          <span>现实时间</span>
+          <strong class="mono">{{ realTime }}</strong>
+        </div>
+        <div class="topbar-cell">
+          <span>游戏时间</span>
+          <strong class="mono">{{ gameDate }}</strong>
+        </div>
+        <div class="topbar-cell">
+          <span>纪元</span>
+          <strong>{{ era }}</strong>
+        </div>
+        <div class="topbar-spacer" />
+        <span class="pill" :class="statusClass">
+          <span class="dot" />
+          {{ statusLabel }}
+        </span>
+      </header>
+
+      <main class="content">
+        <Dashboard />
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.shell {
+  display: grid;
+  grid-template-columns: 208px 1fr;
+  height: 100%;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding: 22px 16px;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 4px;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 13px;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.brand-text strong {
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+}
+
+.brand-text small {
+  color: var(--text-faint);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.nav-item span {
+  font-size: 13.5px;
+}
+
+.nav-item small {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.nav-item.is-active {
+  background: var(--accent-weak);
+  border-color: rgba(47, 123, 255, 0.28);
+}
+
+.nav-item.is-active span {
+  color: var(--accent);
+}
+
+.rail-note {
+  padding: 0 12px;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.rail-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.rail-version {
+  margin-left: auto;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  padding: 14px 26px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(11, 17, 27, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.topbar-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.topbar-cell span {
+  color: var(--text-faint);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.topbar-cell strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.topbar-spacer {
+  flex: 1;
+}
+
+.pill .dot {
+  background: var(--green);
+}
+
+.pill--paused .dot {
+  background: var(--amber);
+}
+
+.pill--error .dot {
+  background: var(--red);
+}
+
+.pill--live {
+  border-color: rgba(46, 204, 113, 0.4);
+}
+
+.pill--paused {
+  border-color: rgba(245, 166, 35, 0.45);
+}
+
+.pill--error {
+  border-color: rgba(255, 95, 95, 0.45);
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 26px 32px;
+}
+</style>
